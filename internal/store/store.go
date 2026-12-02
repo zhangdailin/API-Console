@@ -239,10 +239,11 @@ type Account struct {
 	// ClientCookie stores the encrypted serialized Cookie jar. Device values are
 	// persisted with it because changing browser identity after QR login triggers
 	// upstream risk controls.
-	DoubaoDeviceID   string    `json:"doubao_device_id,omitempty"`
-	DoubaoWebID      string    `json:"doubao_web_id,omitempty"`
-	DoubaoTeaUUID    string    `json:"doubao_tea_uuid,omitempty"`
-	DoubaoVerifiedAt time.Time `json:"doubao_verified_at,omitempty"`
+	DoubaoDeviceID   string                 `json:"doubao_device_id,omitempty"`
+	DoubaoWebID      string                 `json:"doubao_web_id,omitempty"`
+	DoubaoTeaUUID    string                 `json:"doubao_tea_uuid,omitempty"`
+	DoubaoVerifiedAt time.Time              `json:"doubao_verified_at,omitempty"`
+	DoubaoCatalog    *DoubaoCatalogSnapshot `json:"doubao_catalog,omitempty"`
 }
 
 // WorkBuddy quota exhaustion is a capability downgrade when, and only when, the

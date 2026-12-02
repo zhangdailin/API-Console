@@ -380,7 +380,8 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 	if c == nil || c.acc == nil {
 		return fmt.Errorf("doubao client is missing an account")
 	}
-	if _, ok := FindModel(req.Model); !ok {
+	model, ok := findAccountModel(c.acc, req.Model)
+	if !ok {
 		return fmt.Errorf("doubao model %q is not supported", req.Model)
 	}
 	if err := validateTextOnly(req); err != nil {
@@ -416,7 +417,7 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 		return err
 	}
 	localID := fmt.Sprintf("local_%d", time.Now().UnixMilli())
-	body, err := chatBodyWithAttachments(conversationID, localID, promptText, req.Model, attachments)
+	body, err := chatBodyWithAttachments(conversationID, localID, promptText, model, attachments)
 	if err != nil {
 		return err
 	}
@@ -425,7 +426,6 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 	}
 	query := c.commonQuery(c.acc, fingerprintQuery(jar))
 	chatURL := c.baseURL() + "/chat/completion?" + query
-	model, _ := FindModel(req.Model)
 	// The web selector is a sent route, not proof of the responding backend.
 	upstream.NoteUpstreamCall(ctx, chatURL, model.ModelItemKey)
 	// The diagnostic bundle keeps the upstream stream as received, so a block
@@ -494,13 +494,13 @@ func validateTextOnly(req upstream.UpstreamRequest) error {
 
 // chatBodyWithAttachments builds the chat request, with the attachment
 // messages that must precede the text block in the same request.
-func chatBodyWithAttachments(conversationID, localID, text, modelID string, attachments []storeURI) ([]byte, error) {
-	model, ok := FindModel(modelID)
-	if !ok {
-		return nil, fmt.Errorf("unknown doubao model")
-	}
+func chatBodyWithAttachments(conversationID, localID, text string, model Model, attachments []storeURI) ([]byte, error) {
 	now := time.Now().UnixMilli()
 	effort, agent := strconv.Itoa(model.ReasoningEffort), strconv.Itoa(model.AgentMode)
+	extra := model.ExtraParams
+	if extra == nil {
+		extra = map[string]string{}
+	}
 	body := map[string]any{
 		"client_meta": map[string]any{
 			"local_conversation_id": localID, "conversation_id": conversationID,
@@ -537,12 +537,12 @@ func chatBodyWithAttachments(conversationID, localID, text, modelID string, atta
 			"recovery_option":      map[string]any{"is_recovery": false, "req_create_time_sec": now / 1000, "append_sse_event_scene": 0},
 			"message_storage_type": 0, "related_deleted_message_ids": map[string]any{},
 			"connector_info_list": []any{},
-			"model_config":        map[string]any{"model_item_key": model.ModelItemKey, "model_extra_params": map[string]any{}, "reasoning_effort": model.ReasoningEffort},
+			"model_config":        map[string]any{"model_item_key": model.ModelItemKey, "model_extra_params": extra, "reasoning_effort": model.ReasoningEffort},
 			"aggregate_params": map[string]string{
 				"mention_skill_list": "[]", "mention_plugin_list": "[]", "mention_ext": "[{}]",
 				"conversation_mode": model.ConversationMode, "mode_id": model.ModeID,
 				"model_item_key": model.ModelItemKey, "agent_mode": agent,
-				"reasoning_effort": effort, "provider_id": "",
+				"reasoning_effort": effort, "provider_id": extra["provider_id"],
 			},
 			"conversation_mode": atoi(model.ConversationMode),
 		},

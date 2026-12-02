@@ -199,6 +199,9 @@ func (h *Handler) HandleModels(w http.ResponseWriter, r *http.Request) {
 		entry.UpstreamModel = m.UpstreamModel
 		entry.BillingTier = m.BillingTier
 		entry.BillingSource = m.BillingSource
+		if strings.EqualFold(mChannel, "doubao") {
+			entry.Name = m.Name
+		}
 		// The window is looked up by the route's own id first: that is what the
 		// channel's catalog was keyed by when it was observed. The public alias is
 		// the fallback for a channel that publishes a different spelling.
@@ -302,6 +305,10 @@ func (h *Handler) HandleModelByID(w http.ResponseWriter, r *http.Request) {
 		profile = &profiles[0]
 	}
 	resp := publicModelResponse(m.ModelID, mChannel, m.CreatedAt)
+	if strings.EqualFold(mChannel, "doubao") {
+		resp.Name, resp.Provider, resp.UpstreamModel = m.Name, m.Provider, m.UpstreamModel
+		resp.Capabilities = m.Capabilities
+	}
 	// The single-model lookup answers with the same window the list publishes, so
 	// a client that validates one catalog entry learns the real number instead of
 	// falling back to its own default.

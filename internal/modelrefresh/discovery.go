@@ -59,6 +59,10 @@ func persistObservation(ctx context.Context, s *store.Store, acc *store.Account,
 	if acc == nil || acc.ID == 0 || observation.Record == nil || !observation.Record(acc, now) {
 		return nil
 	}
+	return saveCatalogAccount(ctx, s, acc)
+}
+
+func saveCatalogAccount(ctx context.Context, s *store.Store, acc *store.Account) error {
 	if spec, ok := provider.Lookup(acc.AccountType); ok && spec.Catalog != nil && spec.Catalog.Persist != nil {
 		return spec.Catalog.Persist(ctx, s, acc)
 	}
@@ -177,10 +181,16 @@ func discoverAccountViewModels(ctx context.Context, cfg *config.Config, s *store
 			continue
 		}
 		attempt.AccountID = result.account.ID
-		recorded := result.err == nil && result.observation.Record != nil && result.observation.Record(result.account, now)
-		if recorded {
-			if updateErr := s.UpdateAccount(ctx, result.account); updateErr != nil {
-				attempt.Err = fmt.Errorf("persist %s model catalog: %w", spec.ID, updateErr)
+		recorded := false
+		if result.err == nil && result.observation.Record != nil {
+			snapshot := result.account.Clone()
+			if result.observation.Record(snapshot, now) {
+				updateErr := saveCatalogAccount(ctx, s, snapshot)
+				if updateErr == nil {
+					result.account, recorded = snapshot, true
+				} else {
+					attempt.Err = fmt.Errorf("persist %s model catalog: %w", spec.ID, updateErr)
+				}
 			}
 		}
 		// A failed account contributes its last-known-good union, but its Err

@@ -51,7 +51,7 @@ func TestAccountSecretFieldsAreComplete(t *testing.T) {
 		ClineExpiresAt ClineEmail ClinePlan ReplaceClineCredentials ClineModelIDs
 		ClineModelsSyncedAt
 		WarpExpiresAt ReplaceWarpCredentials WarpModelIDs WarpModelsSyncedAt WarpModelWindows WarpModelVision WarpQuota
-		DoubaoVerifiedAt DoubaoSessionUpdate
+		DoubaoVerifiedAt DoubaoSessionUpdate DoubaoCatalog
 	`) {
 		nonSecret[name] = true
 	}

@@ -305,12 +305,14 @@ func TestFetchQRDecodesCompressedPassportJSON(t *testing.T) {
 }
 
 func TestChatBodyUsesConfiguredModel(t *testing.T) {
-	raw, err := chatBodyWithAttachments("conversation", "local_test", "hello", "doubao-pro", nil)
+	pro, _ := FindModel("doubao-pro")
+	raw, err := chatBodyWithAttachments("conversation", "local_test", "hello", pro, nil)
 	testutil.NoError(t, err)
 	if !bytes.Contains(raw, []byte(`"model_item_key":"5"`)) || !bytes.Contains(raw, []byte(`"mode_id":"3"`)) {
 		t.Fatalf("body missing pro route: %s", raw)
 	}
-	think, err := chatBodyWithAttachments("conversation", "local_test", "hello", "doubao-think", nil)
+	thinking, _ := FindModel("doubao-think")
+	think, err := chatBodyWithAttachments("conversation", "local_test", "hello", thinking, nil)
 	testutil.NoError(t, err)
 	testutil.True(t, bytes.Contains(think, []byte(`"need_deep_think":1`)) && bytes.Contains(think, []byte(`"use_deep_think":"1"`)),
 		"thinking alias lacked the upstream selector")
@@ -319,7 +321,8 @@ func TestChatBodyUsesConfiguredModel(t *testing.T) {
 // The builder split must keep every field the web client depends on, including
 // the duplicated values that live in both option and ext.
 func TestChatBodyKeepsTheWebClientEnvelope(t *testing.T) {
-	raw, err := chatBodyWithAttachments("conv-1", "local_test", "hello", "doubao-work", nil)
+	model, _ := FindModel("doubao-work")
+	raw, err := chatBodyWithAttachments("conv-1", "local_test", "hello", model, nil)
 	testutil.NoError(t, err)
 	var body map[string]any
 	if err := json.Unmarshal(raw, &body); err != nil {
@@ -352,7 +355,8 @@ func TestChatBodyKeepsTheWebClientEnvelope(t *testing.T) {
 // attachment turn look hand-built: the model reported no image until every
 // field the reference project documented was present.
 func TestChatBodyKeepsTheFullOptionEnvelope(t *testing.T) {
-	raw, err := chatBodyWithAttachments("conv-1", "local_test", "hello", "doubao", nil)
+	model, _ := FindModel("doubao")
+	raw, err := chatBodyWithAttachments("conv-1", "local_test", "hello", model, nil)
 	testutil.NoError(t, err)
 	var body struct {
 		Option map[string]json.RawMessage `json:"option"`

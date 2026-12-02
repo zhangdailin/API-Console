@@ -2,8 +2,9 @@ package store
 
 import (
 	"maps"
-	"orchids-api/internal/modelcatalog"
 	"slices"
+
+	"orchids-api/internal/modelcatalog"
 )
 
 // Clone isolates mutable provider collections. Scalar snapshots and immutable
@@ -17,6 +18,7 @@ func (a *Account) Clone() *Account {
 		patch := *a.DoubaoSessionUpdate
 		copy.DoubaoSessionUpdate = &patch
 	}
+	copy.DoubaoCatalog = a.DoubaoCatalog.clone()
 	copy.GrokModels = slices.Clone(a.GrokModels)
 	copy.GrokModelCatalog = modelcatalog.CloneProfiles(a.GrokModelCatalog)
 	copy.ModelCooldowns = maps.Clone(a.ModelCooldowns)

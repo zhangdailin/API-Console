@@ -28,37 +28,37 @@ func spec() provider.Spec {
 
 type capabilities struct{}
 
-func (capabilities) SupportsModel(*store.Account, string) bool                      { return true }
+func (capabilities) SupportsModel(acc *store.Account, id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "", ImageModel, ImageEditModel, VideoModel:
+		return true
+	}
+	_, ok := findAccountModel(acc, id)
+	return ok
+}
 func (capabilities) IsFreeModel(*store.Account, string) bool                        { return false }
 func (capabilities) ContextWindows(*store.Account) (map[string]int, map[string]int) { return nil, nil }
 func (capabilities) HonorsModelCooldown() bool                                      { return true }
 
 func catalogPort() *provider.Catalog {
-	return &provider.Catalog{Source: "doubao_web_verified", Kind: provider.CatalogAccountView,
-		Eligible: func(acc *store.Account) bool { return acc != nil && strings.TrimSpace(acc.ClientCookie) != "" },
-		Observe: func(ctx context.Context, env provider.Env, acc *store.Account) (provider.Observation, error) {
-			client := newClientWithStore(acc, env.Config, env.Store)
-			info, err := client.AccountInfo(ctx, client.jar())
-			if err != nil {
-				return provider.Observation{}, err
-			}
-			return provider.Observation{Record: func(target *store.Account, now time.Time) bool {
-				return info.apply(target, now)
-			}}, nil
+	return &provider.Catalog{
+		Source: "doubao_web_menu", Kind: provider.CatalogAccountView,
+		Eligible: func(acc *store.Account) bool {
+			return store.AccountAuthActive(acc) && strings.TrimSpace(acc.ClientCookie) != ""
 		},
-		LastKnown: func(acc *store.Account) []provider.Model {
-			if acc == nil || acc.DoubaoVerifiedAt.IsZero() {
-				return nil
-			}
-			return catalogModels()
+		Observe: observeCatalog, LastKnown: catalogModels,
+		Persist: func(ctx context.Context, s *store.Store, acc *store.Account) error {
+			return s.UpdateDoubaoCatalog(ctx, acc.ID, acc.DoubaoCatalog)
 		},
+		ShapeRecord: shapeModelRecord, ProviderScope: routeProvider,
 	}
 }
 
-func catalogModels() []provider.Model {
-	rows := make([]provider.Model, 0, len(models))
-	for _, model := range models {
-		rows = append(rows, provider.Model{ID: model.ID, Name: model.Name, Provider: "doubao-web", UpstreamModel: model.ModelItemKey})
+func catalogModels(acc *store.Account) []provider.Model {
+	menu := accountModelMenu(acc)
+	rows := make([]provider.Model, 0, len(menu))
+	for _, model := range menu {
+		rows = append(rows, provider.Model{ID: model.ID, Name: model.Name, Provider: routeProvider, UpstreamModel: model.ModelItemKey})
 	}
 	return rows
 }

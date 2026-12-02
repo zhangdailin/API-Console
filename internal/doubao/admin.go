@@ -48,6 +48,7 @@ func adminPort() *provider.Admin {
 			}
 			out.ClientCookie, out.Token, out.RefreshToken = "", "", ""
 			out.DoubaoDeviceID, out.DoubaoWebID, out.DoubaoTeaUUID = "", "", ""
+			out.DoubaoCatalog = nil
 		},
 		ProjectQuota: func(fields map[string]any, _ *store.Account, _, _ float64, _ int64, _ bool) {
 			provider.QuotaProvenance(fields, "unknown", "doubao_web", "", "Doubao Web does not publish a numeric quota", false, false)

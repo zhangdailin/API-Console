@@ -302,6 +302,9 @@ func accountClientFingerprint(acc *store.Account, cfg *config.Config) string {
 	writeString(acc.DoubaoDeviceID)
 	writeString(acc.DoubaoWebID)
 	writeString(acc.DoubaoTeaUUID)
+	if acc.DoubaoCatalog != nil {
+		writeInt64(acc.DoubaoCatalog.ObservedAt.UnixNano())
+	}
 	writeString(acc.RefreshToken)
 	writeString(acc.UserID)
 	writeString(acc.AgentMode)

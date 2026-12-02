@@ -1,18 +1,12 @@
 package doubao
 
-import "strings"
+import (
+	"strings"
 
-// Model is a stable public alias and its observed web-client route metadata.
-type Model struct {
-	ID               string
-	Name             string
-	ModeID           string
-	ModelItemKey     string
-	AgentMode        int
-	ConversationMode string
-	ReasoningEffort  int
-	DeepThink        int
-}
+	"orchids-api/internal/store"
+)
+
+type Model = store.DoubaoModelRoute
 
 var models = []Model{
 	{ID: "doubao", Name: "Doubao", ModeID: "1", ModelItemKey: "0", AgentMode: 2, ConversationMode: "1", ReasoningEffort: 4},
@@ -25,10 +19,29 @@ var models = []Model{
 func Models() []Model { return append([]Model(nil), models...) }
 
 func FindModel(id string) (Model, bool) {
-	for _, model := range models {
-		if strings.EqualFold(strings.TrimSpace(model.ID), strings.TrimSpace(id)) {
+	return findModel(models, id)
+}
+
+func findModel(available []Model, id string) (Model, bool) {
+	id = strings.TrimSpace(id)
+	for _, model := range available {
+		if strings.EqualFold(model.ID, id) {
 			return model, true
 		}
 	}
 	return Model{}, false
+}
+
+func accountModelMenu(acc *store.Account) []Model {
+	if acc != nil && acc.DoubaoCatalog != nil && acc.DoubaoCatalog.UserID == acc.UserID {
+		return acc.DoubaoCatalog.Models
+	}
+	return nil
+}
+
+func findAccountModel(acc *store.Account, id string) (Model, bool) {
+	if menu := accountModelMenu(acc); len(menu) > 0 {
+		return findModel(menu, id)
+	}
+	return FindModel(id)
 }

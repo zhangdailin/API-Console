@@ -156,6 +156,7 @@ function modelRefreshSourceLabel(source) {
     grok_build_models: "Grok Build OAuth 目录",
     workbuddy_cli_models: "WorkBuddy /v3/config 白名单",
     cline_recommended_models: "Cline 推荐模型目录",
+    doubao_web_menu: "豆包官网模型目录",
     // Not an observation: nothing was read from an upstream account.
     no_active_account: "无 active 账号（未拉取，未发布）",
   };
@@ -173,7 +174,8 @@ function modelRefreshSourceLabel(source) {
 // catalog read. Only those may change the published model list.
 function isUpstreamModelRefreshSource(source) {
   const value = String(source || "").trim();
-  return value.startsWith("grok_build_models") ||
+  return value === "doubao_web_menu" ||
+    value.startsWith("grok_build_models") ||
     value.startsWith("workbuddy_cli_models") ||
     value.startsWith("cline_recommended_models");
 }

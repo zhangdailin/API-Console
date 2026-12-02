@@ -111,5 +111,20 @@ A missing completed asset returns 502, and video generation remains
 unverified against the live upstream. There is no guessed media pricing;
 keys with a USD billing cap cannot issue these unpriced media generations.
 
+### Model catalog
+
+Manual and automatic refresh read the official Web model menu for each active
+account. Copy the API model ID from **Models** or `GET /doubao/v1/models`;
+the name is the Web menu label and newly discovered IDs use
+`doubao-<model_item_key>`. The gateway keeps legacy aliases such as
+`doubao`, `doubao-think`, and `doubao-pro`. A menu that contains only
+Office choices does not remove the existing Chat aliases.
+
+The gateway skips disabled choices and choices requiring an upgrade. A failed
+or empty menu read leaves the previous catalog in place. A chat request uses
+the saved selector and default reasoning level of the assigned account;
+another account's menu or the signed-out Web menu cannot supply that route.
+Catalog refresh does not send a completion or prove which backend will answer.
+
 The independent media contract and acceptance cases were informed by
 [doubao2api](https://github.com/SeiShonagon520/doubao2api/tree/a33787d5421ec8bf4b9c6cab0be24e95e4433486).

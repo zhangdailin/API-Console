@@ -125,7 +125,7 @@ var upstreamCatalogSources = map[string]struct{}{
 	"grok_build_models":         {},
 	"workbuddy_cli_models":      {},
 	"cline_recommended_models":  {},
-	"doubao_web_verified":       {},
+	"doubao_web_menu":           {},
 	"warp_feature_model_choice": {},
 }
 
