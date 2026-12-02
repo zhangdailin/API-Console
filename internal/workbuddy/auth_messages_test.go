@@ -73,9 +73,7 @@ func TestBuildMessagesKeepsToolTurnAndUserBoundaries(t *testing.T) {
 	for _, m := range messages {
 		roles = append(roles, m.Role)
 	}
-	if !reflect.DeepEqual(roles, want) {
-		t.Fatalf("turn boundaries changed: got %v want %v", roles, want)
-	}
+	testutil.Falsef(t, !reflect.DeepEqual(roles, want), "turn boundaries changed: got %v want %v", roles, want)
 	for i, id := range map[int]string{2: "a", 4: "b", 6: "c"} {
 		testutil.Equal(t, len(messages[i].ToolCalls), 1)
 		testutil.Equal(t, messages[i].ToolCalls[0].ID, id)
@@ -121,9 +119,7 @@ func TestBuildMessagesMergesInterleavedSystemWithoutLosingTools(t *testing.T) {
 		t.Fatalf("instructions lost: %#v", messages)
 	}
 	for i, role := range []string{"system", "user", "assistant", "tool", "user"} {
-		if messages[i].Role != role {
-			t.Fatalf("role order: %#v", messages)
-		}
+		testutil.Falsef(t, messages[i].Role != role, "role order: %#v", messages)
 	}
 	if messages[2].ToolCalls[0].ID != "call-one" || messages[3].ToolCallID != "call-one" || messages[3].Content != "file result" {
 		t.Fatal("tool association lost")

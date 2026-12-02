@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/util"
 	"strconv"
 	"testing"
@@ -17,12 +18,8 @@ func TestBatchDecodeFailuresAreExplicit(t *testing.T) {
 			ids := make([]string, count)
 			for i := range count {
 				ids[i] = strconv.Itoa(i + 1)
-				if err := s.client.Set(ctx, s.accountsKey(int64(i+1)), `{"id":1,"enabled":true}`, 0).Err(); err != nil {
-					t.Fatal(err)
-				}
-				if err := s.client.Set(ctx, s.apiKeysKey(int64(i+1)), `{"id":1,"enabled":true}`, 0).Err(); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, s.client.Set(ctx, s.accountsKey(int64(i+1)), `{"id":1,"enabled":true}`, 0).Err())
+				testutil.NoError(t, s.client.Set(ctx, s.apiKeysKey(int64(i+1)), `{"id":1,"enabled":true}`, 0).Err())
 			}
 			s.client.Set(ctx, s.accountsKey(int64(count)), `bad-json`, 0)
 			s.client.Set(ctx, s.apiKeysKey(int64(count)), `bad-json`, 0)
@@ -44,9 +41,7 @@ func TestBatchDecodeFailuresAreExplicit(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, n := range executed {
-				if n != 1 {
-					t.Fatal("task skipped or repeated")
-				}
+				testutil.False(t, n != 1, "task skipped or repeated")
 			}
 		})
 	}
@@ -57,9 +52,7 @@ func TestLegacyReplayIsAbsentWithoutRewritingRedis(t *testing.T) {
 	ctx := context.Background()
 	key := s.reasoningReplayKey("m", "session")
 	old := fmt.Sprintf(`{"model":"m","session_key":"session","encrypted_content":"opaque","expires_at":%q}`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano))
-	if err := s.client.Set(ctx, key, old, time.Hour).Err(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.client.Set(ctx, key, old, time.Hour).Err())
 	row, err := s.GetReasoningReplay(ctx, "m", "session")
 	if err != nil || row != nil {
 		t.Fatalf("legacy replay remained readable: %#v %v", row, err)
@@ -75,20 +68,12 @@ func TestModelWritesDoNotMaintainGlobalIndex(t *testing.T) {
 	oldKey := s.prefix + "models:model_id_map"
 	s.client.HSet(ctx, oldKey, "retired", "old-id")
 	m := &Model{Channel: "WorkBuddy", ModelID: "same", Status: ModelStatusAvailable}
-	if err := s.CreateModel(ctx, m); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateModel(ctx, m))
 	m.Name = "updated"
-	if err := s.UpdateModel(ctx, m); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.DeleteModel(ctx, m.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.UpdateModel(ctx, m))
+	testutil.NoError(t, s.DeleteModel(ctx, m.ID))
 	_, err := s.ReconcileDiscoveredModels(ctx, "WorkBuddy", []*Model{{ModelID: "same", Status: ModelStatusAvailable}}, ModelReconcileOptions{Prune: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if n := s.client.HLen(ctx, oldKey).Val(); n != 1 {
 		t.Fatal("global index was maintained")
 	}

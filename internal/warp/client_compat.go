@@ -18,7 +18,7 @@ func rawClientOptions(request map[string]json.RawMessage) error {
 	}
 	if raw, exists := request["stream_options"]; exists {
 		var options map[string]json.RawMessage
-		if json.Unmarshal(raw, &options) != nil || options == nil || !rawKeys(options, "include_usage") {
+		if json.Unmarshal(raw, &options) != nil || options == nil || !onlyKeys(options, "include_usage") {
 			return wireFieldError("stream_options", "must be an object containing only include_usage")
 		}
 		if value, exists := options["include_usage"]; exists && !rawBool(value) {

@@ -89,9 +89,7 @@ func TestOpsFlowPushesStartAndFinish(t *testing.T) {
 	defer server.Close()
 	client := &http.Client{Timeout: 3 * time.Second}
 	response, err := client.Get(server.URL + "?channel=workbuddy")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer response.Body.Close()
 	if response.Header.Get("Content-Type") != "text/event-stream" || response.Header.Get("X-Accel-Buffering") != "no" || response.Header.Get("Content-Encoding") != "identity" || !strings.Contains(response.Header.Get("Cache-Control"), "no-transform") {
 		t.Fatal("stream headers missing")
@@ -102,9 +100,7 @@ func TestOpsFlowPushesStartAndFinish(t *testing.T) {
 		for scanner.Scan() {
 			if data, ok := strings.CutPrefix(scanner.Text(), "data: "); ok {
 				var snapshot middleware.FlowSnapshot
-				if err := json.Unmarshal([]byte(data), &snapshot); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, json.Unmarshal([]byte(data), &snapshot))
 				return snapshot
 			}
 		}

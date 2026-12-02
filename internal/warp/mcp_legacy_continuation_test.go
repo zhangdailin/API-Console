@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -34,9 +35,7 @@ func TestMCPLegacyOwnedContinuationKeepsInstallationAndSavesNextCall(t *testing.
 		calls++
 		raw, err := io.ReadAll(r.Body)
 		var wire warpapi.Request
-		if err != nil || proto.Unmarshal(raw, &wire) != nil {
-			t.Fatal("invalid continuation protobuf")
-		}
+		testutil.False(t, err != nil || proto.Unmarshal(raw, &wire) != nil, "invalid continuation protobuf")
 		servers := wire.GetMcpContext().GetServers()
 		if len(servers) != 1 || servers[0].GetId() != legacyMCPServerID || wire.GetMetadata().GetConversationId() != "old-conversation" {
 			t.Fatal("pre-upgrade continuation switched installations or conversations")
@@ -52,9 +51,7 @@ func TestMCPLegacyOwnedContinuationKeepsInstallationAndSavesNextCall(t *testing.
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(stream)), Request: r}, nil
 	})}
 	var events []upstream.SSEMessage
-	if err := client.SendRequestWithPayload(ctx, request, func(e upstream.SSEMessage) { events = append(events, e) }, nil); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, client.SendRequestWithPayload(ctx, request, func(e upstream.SSEMessage) { events = append(events, e) }, nil))
 	if calls != 1 || len(events) != 2 || events[0].Type != "model.tool-call" || events[0].Event["toolCallId"] != "next-call" {
 		t.Fatal("legacy continuation retried or lost the next callback")
 	}
@@ -63,9 +60,7 @@ func TestMCPLegacyOwnedContinuationKeepsInstallationAndSavesNextCall(t *testing.
 		t.Fatal("next legacy callback did not retain its updated scoped history")
 	}
 	root, err := decodeContinuationState(binding.RootTaskContext)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if id, err := mcpServerIDForRoot(root); err != nil || id != legacyMCPServerID {
 		t.Fatal("next legacy callback cannot resume the same installation")
 	}

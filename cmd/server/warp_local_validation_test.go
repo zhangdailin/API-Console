@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestWarpLocalValidationIsExplicitAcrossPublicProtocols(t *testing.T) {
@@ -28,22 +30,16 @@ func TestWarpLocalValidationIsExplicitAcrossPublicProtocols(t *testing.T) {
 						body["input"] = messages
 					}
 					raw, err := json.Marshal(body)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					response := e.do(t, http.MethodPost, prefix+"/"+protocol, string(raw), false)
 					out := e.readBody(t, response)
 					if response.StatusCode != 400 || !strings.Contains(out, "gateway rejected this Warp conversation") || !strings.Contains(out, "No upstream generation was made") {
 						t.Fatalf("local rejection was not explicit: status=%d body=%s", response.StatusCode, out)
 					}
 					for _, forbidden := range []string{"The upstream rejected", "private-historical-answer", "private-user-prompt", "synthetic-warp-access"} {
-						if strings.Contains(out, forbidden) {
-							t.Fatal("local rejection was misattributed or leaked request content")
-						}
+						testutil.False(t, strings.Contains(out, forbidden), "local rejection was misattributed or leaked request content")
 					}
-					if stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0 {
-						t.Fatal("local validation reached upstream or retried")
-					}
+					testutil.False(t, stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0, "local validation reached upstream or retried")
 					accounts, err := s.ListAccounts(t.Context())
 					if err != nil || len(accounts) != 1 || !accounts[0].Enabled || accounts[0].StatusCode != "" {
 						t.Fatal("local request rejection poisoned the account")

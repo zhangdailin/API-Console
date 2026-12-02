@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"orchids-api/internal/chatwire"
+	"orchids-api/internal/testutil"
 	"reflect"
 	"strings"
 	"testing"
@@ -19,20 +20,12 @@ func TestTypedChatEntryMatchesHTTPDecode(t *testing.T) {
 		Tools:        []chatwire.ToolDef{{Type: "function", Function: map[string]any{"name": "shell", "parameters": map[string]any{"type": "object"}}}},
 		ResponseText: map[string]any{"verbosity": "low"}, Metadata: map[string]any{"a": "b"}}
 	raw, err := json.Marshal(c)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var want ClaudeRequest
-	if err := json.Unmarshal(raw, &want); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(raw, &want))
 	got, err := requestFromChat(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("typed conversion differs:\ngot %#v\nwant %#v", got, want)
-	}
+	testutil.NoError(t, err)
+	testutil.Falsef(t, !reflect.DeepEqual(got, want), "typed conversion differs:\ngot %#v\nwant %#v", got, want)
 }
 
 func BenchmarkChatEntryLongHistory(b *testing.B) {

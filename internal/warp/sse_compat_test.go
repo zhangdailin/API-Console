@@ -11,14 +11,14 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"orchids-api/internal/testutil"
 )
 
 func compatSSE(t *testing.T, label string, event *warpapi.ResponseEvent, padded, quoted bool) string {
 	t.Helper()
 	raw, err := proto.Marshal(event)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	encoding := base64.RawURLEncoding
 	if padded {
 		encoding = base64.URLEncoding
@@ -81,9 +81,7 @@ func TestStreamSSECompatibilityEncoding(t *testing.T) {
 				stream += compatSSE(t, "client_actions", testMessages(testOutput("m", "OK")), padded, quoted)
 				stream += compatSSE(t, "finished", testDone(), padded, quoted)
 				result, err := readStream(strings.NewReader(stream), "model-a")
-				if err != nil || !result.Complete || result.Text != "OK" {
-					t.Fatalf("base64url form rejected: result=%+v, err=%v", result, err)
-				}
+				testutil.Falsef(t, err != nil || !result.Complete || result.Text != "OK", "base64url form rejected: result=%+v, err=%v", result, err)
 			})
 		}
 	}
@@ -114,9 +112,7 @@ func TestStreamSSECompatibilityBOM(t *testing.T) {
 	// A BOM before the first data field must not silently drop that message.
 	stream = "\ufeff" + testSSE(t, testMessages(testOutput("m", "OK"))) + testSSE(t, testDone())
 	result, err := readStream(strings.NewReader(stream), "model-a")
-	if err != nil || !result.Complete || result.Text != "OK" {
-		t.Fatalf("initial UTF-8 BOM rejected: result=%+v, err=%v", result, err)
-	}
+	testutil.Falsef(t, err != nil || !result.Complete || result.Text != "OK", "initial UTF-8 BOM rejected: result=%+v, err=%v", result, err)
 }
 
 func TestStreamSSECompatibilityRejectsMalformedDataAndErrors(t *testing.T) {
@@ -126,9 +122,7 @@ func TestStreamSSECompatibilityRejectsMalformedDataAndErrors(t *testing.T) {
 	} {
 		t.Run(data, func(t *testing.T) {
 			_, err := readStream(strings.NewReader("event: arbitrary\ndata: "+data+"\n\n"+validSuffix), "model-a")
-			if !errors.Is(err, errStreamStream) {
-				t.Fatalf("malformed/JSON data accepted or wrong error: %v", err)
-			}
+			testutil.Falsef(t, !errors.Is(err, errStreamStream), "malformed/JSON data accepted or wrong error: %v", err)
 		})
 	}
 	for _, frame := range []string{
@@ -152,9 +146,7 @@ func TestStreamSSECompatibilityLabelsStayBounded(t *testing.T) {
 func TestStreamServerDataForBoundRootIsDiscarded(t *testing.T) {
 	baseline := testSSE(t, compatRootTask("root", testOutput("m", "OK")))
 	want, err := readStream(strings.NewReader(baseline+testSSE(t, testDone())), "model-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	// This is a synthetic opaque payload, not an executable message or JSON
 	// envelope. Its entire contents must remain absent from the result.
 	stream := baseline + compatSSE(t, "client_actions", compatServerData("root", "opaque-fixture: not interpreted"), false, false) + testSSE(t, testDone())

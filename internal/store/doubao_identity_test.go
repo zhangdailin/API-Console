@@ -291,13 +291,9 @@ func TestDoubaoIdentityMissingRowFailsClosed(t *testing.T) {
 		}
 	}
 	acc := doubaoIdentityTestAccount()
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	patch = doubaoIdentityTestPatch(acc)
-	if err := s.DeleteAccount(t.Context(), acc.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.DeleteAccount(t.Context(), acc.ID))
 	if err := s.RotateDoubaoIdentity(t.Context(), acc.ID, patch); err != ErrNoRows {
 		t.Fatalf("deleted row returned success: %v", err)
 	}

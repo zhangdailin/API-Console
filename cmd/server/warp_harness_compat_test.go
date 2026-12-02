@@ -10,6 +10,8 @@ import (
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+
+	"orchids-api/internal/testutil"
 )
 
 // Reproduce only the reported client shapes using synthetic instructions,
@@ -53,9 +55,7 @@ func TestWarpHarnessCompatibilityRoutes(t *testing.T) {
 					messages = append(messages, map[string]any{"role": "user", "content": warpRouteQuery})
 					body["messages"] = messages
 					raw, err := json.Marshal(body)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					response := e.do(t, http.MethodPost, path, string(raw), false)
 					out := e.readBody(t, response)
 					if response.StatusCode != http.StatusOK || !strings.Contains(out, warpRouteAnswer) {
@@ -76,9 +76,7 @@ func TestWarpHarnessCompatibilityRoutes(t *testing.T) {
 					}
 					wire := <-stub.requests
 					var request warpapi.Request
-					if err := proto.Unmarshal(wire, &request); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, proto.Unmarshal(wire, &request))
 					inputs := request.GetInput().GetUserInputs().GetInputs()
 					want := "System instructions:\n" + instructions + "\n\nUser: " + context + warpRouteQuery
 					if len(inputs) != 1 || inputs[0].GetUserQuery().GetQuery() != want || request.GetSettings().GetModelConfig().GetBase() != warpRouteModel {
@@ -97,17 +95,11 @@ func TestWarpHarnessCompatibilityRoutes(t *testing.T) {
 					if shape == "chat_minimal" {
 						wantTools = 0
 					}
-					if declared != wantTools {
-						t.Fatalf("declared tools = %d, want %d", declared, wantTools)
-					}
+					testutil.Falsef(t, declared != wantTools, "declared tools = %d, want %d", declared, wantTools)
 					serialized, err := protojson.Marshal(&request)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					for _, hint := range []string{"eager_input_streaming", "include_usage", "stream_options"} {
-						if strings.Contains(string(serialized), hint) {
-							t.Fatalf("client hint %s reached the Warp protocol", hint)
-						}
+						testutil.Falsef(t, strings.Contains(string(serialized), hint), "client hint %s reached the Warp protocol", hint)
 					}
 				})
 			}
@@ -131,9 +123,7 @@ func TestWarpClientCompatibilityMalformedHintsRejectedBeforeUpstream(t *testing.
 			body[k] = v
 		}
 		raw, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		for _, path := range []string{"/warp/v1/chat/completions", "/warp/v1/messages"} {
 			response := e.do(t, http.MethodPost, path, string(raw), false)
 			out := e.readBody(t, response)
@@ -142,7 +132,5 @@ func TestWarpClientCompatibilityMalformedHintsRejectedBeforeUpstream(t *testing.
 			}
 		}
 	}
-	if stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0 {
-		t.Fatal("invalid hints reached credential refresh or generation")
-	}
+	testutil.False(t, stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0, "invalid hints reached credential refresh or generation")
 }

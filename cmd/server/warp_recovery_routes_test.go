@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 const (
@@ -32,9 +33,7 @@ func warpRecoveryRouteSSE(t *testing.T, events ...*warpapi.ResponseEvent) string
 	var stream strings.Builder
 	for _, event := range events {
 		raw, err := proto.Marshal(event)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		fmt.Fprintf(&stream, "data: %s\n\n", base64.RawURLEncoding.EncodeToString(raw))
 	}
 	return stream.String()
@@ -49,9 +48,7 @@ func warpRecoveryRouteActions(actions ...*warpapi.ClientAction) *warpapi.Respons
 func newWarpRecoveryRouteStub(t *testing.T) (*warpRouteStub, *warpapi.Task) {
 	t.Helper()
 	args, err := structpb.NewStruct(map[string]any{"q": "synthetic query"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	tool := warpapi.Message_builder{Id: proto.String("tool-message"), TaskId: proto.String("root"), ToolCall: warpapi.Message_ToolCall_builder{
 		ToolCallId: proto.String(warpRecoveryCall), CallMcpTool: warpapi.Message_ToolCall_CallMCPTool_builder{
 			Name: proto.String("lookup"), Args: args, ServerId: proto.String(warpRouteMCPServerID),
@@ -106,9 +103,7 @@ func newWarpRecoveryRouteStub(t *testing.T) (*warpRouteStub, *warpapi.Task) {
 func warpRecoveryRouteDo(t *testing.T, e *channelE2E, path, body, key string, resume bool) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, e.server.URL+path, strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", e.server.URL)
 	req.Header.Set("Authorization", "Bearer "+key)
@@ -116,9 +111,7 @@ func warpRecoveryRouteDo(t *testing.T, e *channelE2E, path, body, key string, re
 		req.Header.Set("X-Warp-Resume", "true")
 	}
 	resp, err := e.client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return resp
 }
 
@@ -127,12 +120,8 @@ func warpRecoveryRouteWire(t *testing.T, stub *warpRouteStub) *warpapi.Request {
 	select {
 	case raw := <-stub.requests:
 		wire := &warpapi.Request{}
-		if err := proto.Unmarshal(raw, wire); err != nil {
-			t.Fatal(err)
-		}
-		if wire.GetSettings().GetModelConfig().GetBase() != warpRouteModel {
-			t.Fatal("route substituted the requested exact model")
-		}
+		testutil.NoError(t, proto.Unmarshal(raw, wire))
+		testutil.False(t, wire.GetSettings().GetModelConfig().GetBase() != warpRouteModel, "route substituted the requested exact model")
 		return wire
 	default:
 		t.Fatal("missing upstream generation request")
@@ -160,9 +149,7 @@ func TestWarpRecoveryRoutesExplicitResume(t *testing.T) {
 					"tools": []any{map[string]any{"name": "lookup", "input_schema": map[string]any{"type": "object", "properties": map[string]any{"q": map[string]any{"type": "string"}}}}}, "messages": messages}
 				marshal := func() string {
 					raw, err := json.Marshal(body)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					return string(raw)
 				}
 				resp := warpRecoveryRouteDo(t, e, path, marshal(), e.managedKey, false)

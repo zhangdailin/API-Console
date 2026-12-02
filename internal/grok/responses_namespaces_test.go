@@ -13,6 +13,7 @@ import (
 
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/responses"
+	"orchids-api/internal/testutil"
 )
 
 func TestNativeResponsesNamespacesAndContinuation(t *testing.T) {
@@ -49,9 +50,7 @@ func TestNativeResponsesNamespacesAndContinuation(t *testing.T) {
 						t.Error(err)
 						return
 					}
-					if payload["vendor_field"] != "preserved" {
-						t.Error("native field lost")
-					}
+					testutil.CheckFalse(t, payload["vendor_field"] != "preserved", "native field lost")
 					if posts == 1 {
 						flat := responses.InterfaceMaps(payload["tools"])
 						if len(flat) != 9 {
@@ -59,36 +58,24 @@ func TestNativeResponsesNamespacesAndContinuation(t *testing.T) {
 							return
 						}
 						for _, tool := range flat {
-							if tool["type"] != "function" {
-								t.Error("namespace reached Build")
-							}
+							testutil.CheckFalse(t, tool["type"] != "function", "namespace reached Build")
 						}
 						for _, tool := range flat[7:] {
 							wireNames = append(wireNames, tool["name"].(string))
-							if tool["strict"] != true || !reflect.DeepEqual(tool["parameters"], parameters) {
-								t.Error("schema changed")
-							}
+							testutil.CheckFalse(t, tool["strict"] != true || !reflect.DeepEqual(tool["parameters"], parameters), "schema changed")
 						}
-						if wireNames[0] == wireNames[1] {
-							t.Error("same-name namespace collision")
-						}
+						testutil.CheckFalse(t, wireNames[0] == wireNames[1], "same-name namespace collision")
 						choice := payload["tool_choice"].(map[string]any)
-						if choice["name"] != wireNames[0] || choice["namespace"] != nil {
-							t.Errorf("choice=%v", choice)
-						}
+						testutil.CheckFalsef(t, choice["name"] != wireNames[0] || choice["namespace"] != nil, "choice=%v", choice)
 					} else {
-						if payload["previous_response_id"] != "resp_ns_1" {
-							t.Error("continuation id lost")
-						}
+						testutil.CheckFalse(t, payload["previous_response_id"] != "resp_ns_1", "continuation id lost")
 						items := responses.InterfaceMaps(payload["input"])
 						for i := range 2 {
 							call, output := items[i*2], items[i*2+1]
 							if call["name"] != wireNames[i] || call["namespace"] != nil || call["arguments"] != arguments || call["call_id"] != fmt.Sprintf("call%d", i) {
 								t.Errorf("history=%v", call)
 							}
-							if output["call_id"] != call["call_id"] || output["output"] != "result" {
-								t.Error("call result changed")
-							}
+							testutil.CheckFalse(t, output["call_id"] != call["call_id"] || output["output"] != "result", "call result changed")
 						}
 					}
 					calls := []any{}
@@ -148,9 +135,7 @@ func TestNativeResponsesNamespacesAndContinuation(t *testing.T) {
 								return err
 							}
 							if item, ok := event["item"].(map[string]any); ok && item["type"] == "function_call" {
-								if item["name"] != "read" || item["namespace"] == nil {
-									t.Errorf("event identity=%v", item)
-								}
+								testutil.CheckFalsef(t, item["name"] != "read" || item["namespace"] == nil, "event identity=%v", item)
 							}
 							if event["type"] == "response.function_call_arguments.delta" {
 								deltas[int(event["output_index"].(float64))] += event["delta"].(string)
@@ -163,25 +148,19 @@ func TestNativeResponsesNamespacesAndContinuation(t *testing.T) {
 							t.Fatal(err)
 						}
 						for _, delta := range deltas {
-							if delta != arguments {
-								t.Errorf("arguments delta=%q", delta)
-							}
+							testutil.CheckFalsef(t, delta != arguments, "arguments delta=%q", delta)
 						}
 					} else if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 						t.Fatal(err)
 					}
 					calls := responses.InterfaceMaps(response["output"])
-					if len(calls) != 2 {
-						t.Fatalf("output=%v", response)
-					}
+					testutil.Falsef(t, len(calls) != 2, "output=%v", response)
 					for i, item := range calls {
 						if item["name"] != "read" || item["namespace"] != []string{"alpha", "beta"}[i] || item["call_id"] != fmt.Sprintf("call%d", i) || item["arguments"] != arguments {
 							t.Errorf("output identity=%v", item)
 						}
 					}
-					if response["vendor_field"] != "preserved" {
-						t.Error("native response field lost")
-					}
+					testutil.CheckFalse(t, response["vendor_field"] != "preserved", "native response field lost")
 					return response
 				}
 				firstPayload := map[string]any{"model": "grok-4.6", "input": "hello", "stream": stream, "tools": tools, "tool_choice": map[string]any{"type": "function", "namespace": "alpha", "name": "read"}, "vendor_field": "preserved"}
@@ -208,9 +187,7 @@ func TestNativeResponsesNamespacesAndContinuation(t *testing.T) {
 				if items.Code != 200 || !strings.Contains(items.Body.String(), `"namespace":"alpha"`) || strings.Contains(items.Body.String(), wireNames[0]) {
 					t.Errorf("stored input=%s", items.Body.String())
 				}
-				if posts != 2 || gets != 2 {
-					t.Errorf("upstream posts=%d gets=%d", posts, gets)
-				}
+				testutil.CheckFalsef(t, posts != 2 || gets != 2, "upstream posts=%d gets=%d", posts, gets)
 			})
 		}
 	}
@@ -249,9 +226,7 @@ func TestNativeNamespaceStreamFailureDoesNotSaveOwnership(t *testing.T) {
 		}
 	})
 	check(httptest.NewRecorder(), req)
-	if lookupStatus != 404 {
-		t.Fatal("partial stream persisted ownership")
-	}
+	testutil.False(t, lookupStatus != 404, "partial stream persisted ownership")
 }
 
 func TestNativeNamespaceReasoningReplayKeepsToolIdentity(t *testing.T) {
@@ -273,28 +248,18 @@ func TestNativeNamespaceReasoningReplayKeepsToolIdentity(t *testing.T) {
 			calls = append(calls, item)
 		}
 	}
-	if len(calls) != 2 || calls[0]["namespace"] != "alpha" || calls[1]["namespace"] != "beta" {
-		t.Fatalf("replay=%v", payload)
-	}
+	testutil.Falsef(t, len(calls) != 2 || calls[0]["namespace"] != "alpha" || calls[1]["namespace"] != "beta", "replay=%v", payload)
 	mappings, err := responses.NormalizeNamespacePayload(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var names []string
 	for _, item := range responses.InterfaceMaps(payload["input"]) {
 		if item["type"] != "function_call" {
 			continue
 		}
-		if item["namespace"] != nil || item["arguments"] != arguments {
-			t.Error("wire replay changed")
-		}
+		testutil.CheckFalse(t, item["namespace"] != nil || item["arguments"] != arguments, "wire replay changed")
 		names = append(names, item["name"].(string))
 		mappings.RestoreItem(item)
-		if item["name"] != "read" || item["namespace"] == nil {
-			t.Error("restore failed")
-		}
+		testutil.CheckFalse(t, item["name"] != "read" || item["namespace"] == nil, "restore failed")
 	}
-	if len(names) != 2 || names[0] == names[1] {
-		t.Error("replayed groups collide")
-	}
+	testutil.CheckFalse(t, len(names) != 2 || names[0] == names[1], "replayed groups collide")
 }

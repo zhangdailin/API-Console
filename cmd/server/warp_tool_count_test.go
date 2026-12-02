@@ -15,6 +15,7 @@ import (
 	"orchids-api/internal/handler"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -33,31 +34,23 @@ func warpToolCountDefinitions(t *testing.T, count int) []map[string]any {
 			"required": []string{"q"}, "additionalProperties": false,
 		}
 		raw, err := json.Marshal(schema)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		schemaBytes += len(raw)
 		tools[i] = map[string]any{
 			"name": fmt.Sprintf("count_tool_%03d", i), "description": fmt.Sprintf("Tool %03d.", i),
 			"input_schema": schema,
 		}
 	}
-	if schemaBytes >= 64<<10 {
-		t.Fatalf("historical small fixture schemas are not tiny: %d bytes", schemaBytes)
-	}
+	testutil.Falsef(t, schemaBytes >= 64<<10, "historical small fixture schemas are not tiny: %d bytes", schemaBytes)
 	raw, err := json.Marshal(tools)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if len(raw) >= 64<<10 {
 		t.Fatalf("fixture definitions are not tiny: %d bytes", len(raw))
 	}
 	// Match the original HTTP JSON's number and array types when comparing with
 	// structpb.AsMap; comparing an int or []string would obscure real differences.
 	var decoded []map[string]any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(raw, &decoded))
 	return decoded
 }
 
@@ -67,9 +60,7 @@ func warpToolCountBody(t *testing.T, tools []map[string]any, streaming bool) str
 		"model": warpRouteModel, "stream": streaming, "tools": tools,
 		"messages": []map[string]string{{"role": "user", "content": warpRouteQuery}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return string(raw)
 }
 
@@ -86,17 +77,11 @@ func warpToolSchemaSizeDefinitions(t *testing.T, count, totalBytes int) []map[st
 		}
 		schema := tool["input_schema"].(map[string]any)
 		raw, err := json.Marshal(schema)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if wantBytes < len(raw) || wantBytes > 64<<10 {
-			t.Fatalf("schema %d target size %d is outside valid fixture bounds", i, wantBytes)
-		}
+		testutil.NoError(t, err)
+		testutil.Falsef(t, wantBytes < len(raw) || wantBytes > 64<<10, "schema %d target size %d is outside valid fixture bounds", i, wantBytes)
 		schema["description"] = schema["description"].(string) + strings.Repeat("s", wantBytes-len(raw))
 		raw, err = json.Marshal(schema)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if len(raw) != wantBytes {
 			t.Fatalf("schema %d = %d bytes, want %d", i, len(raw), wantBytes)
 		}
@@ -148,9 +133,7 @@ func warpAssertMessagesToolsReachMCPUnchanged(t *testing.T, prefix string, strea
 	select {
 	case raw := <-stub.requests:
 		var request warpapi.Request
-		if err := proto.Unmarshal(raw, &request); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, proto.Unmarshal(raw, &request))
 		inputs := request.GetInput().GetUserInputs().GetInputs()
 		if len(inputs) != 1 || inputs[0].GetUserQuery().GetQuery() != warpRouteQuery {
 			t.Fatal("tool declarations changed or augmented native input text")
@@ -175,9 +158,7 @@ func warpAssertMessagesToolsReachMCPUnchanged(t *testing.T, prefix string, strea
 	default:
 		t.Fatal("Messages request did not reach mock generation")
 	}
-	if len(payloads) != 0 || len(stub.requests) != 0 {
-		t.Fatal("one client request produced multiple upstream payloads")
-	}
+	testutil.False(t, len(payloads) != 0 || len(stub.requests) != 0, "one client request produced multiple upstream payloads")
 }
 
 func TestWarpMessagesToolCountsAbove64ReachMCPUnchanged(t *testing.T) {

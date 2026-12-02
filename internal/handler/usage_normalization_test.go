@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"orchids-api/internal/adapter"
+	"orchids-api/internal/testutil"
 )
 
 func exclusiveUsageFixture() map[string]any {
@@ -29,9 +30,7 @@ func TestExclusiveUsageCanonicalAndMessagesProjection(t *testing.T) {
 		t.Fatalf("Messages usage was not exclusive: %v", messages)
 	}
 	chat := sh.exclusiveWireUsage(true)
-	if chat["input_tokens"] != 27086 || chat["cache_read_input_tokens"] != 26892 {
-		t.Fatalf("Chat usage was not inclusive: %v", chat)
-	}
+	testutil.Falsef(t, chat["input_tokens"] != 27086 || chat["cache_read_input_tokens"] != 26892, "Chat usage was not inclusive: %v", chat)
 }
 
 func TestExclusiveUsageMissingFieldsRemainUnknown(t *testing.T) {
@@ -113,9 +112,7 @@ func TestExclusiveUsageMessagesOpeningAndTerminal(t *testing.T) {
 		} `json:"message"`
 	}
 	frames := splitSSEDataForUsageTest(rec.Body.String())
-	if err := json.Unmarshal([]byte(frames[0]), &opening); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal([]byte(frames[0]), &opening))
 	if opening.Message.Usage["input_tokens"] != 130 || opening.Message.Usage["cache_read_input_tokens"] != 26892 {
 		t.Fatalf("opening projection mismatch: %v", opening.Message.Usage)
 	}
@@ -150,9 +147,7 @@ func TestExclusiveUsageChatFramesDoNotInventMissingTotals(t *testing.T) {
 			var frame struct {
 				Usage map[string]any `json:"usage"`
 			}
-			if err := json.Unmarshal([]byte(data), &frame); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal([]byte(data), &frame))
 			if frame.Usage != nil {
 				terminal.Usage = frame.Usage
 			}
@@ -199,9 +194,7 @@ func TestLegacyInclusiveCachedUsageIsNotAddedTwice(t *testing.T) {
 				}
 			}
 		}
-		if terminal["prompt_tokens"] != float64(1000) {
-			t.Fatalf("legacy inclusive prompt doublecounted: %v", terminal)
-		}
+		testutil.Falsef(t, terminal["prompt_tokens"] != float64(1000), "legacy inclusive prompt doublecounted: %v", terminal)
 	}
 }
 func TestIncompleteContributorsCannotSynthesizeAuthoritativeInput(t *testing.T) {
@@ -210,7 +203,5 @@ func TestIncompleteContributorsCannotSynthesizeAuthoritativeInput(t *testing.T) 
 	usage := exclusiveUsageFixture()
 	usage["inputTokensIncomplete"] = true
 	sh.applyUpstreamUsageTokens(usage)
-	if sh.hasAuthoritativeUsage() || sh.inputTokens != 777 {
-		t.Fatal("partial contributors became billable")
-	}
+	testutil.False(t, sh.hasAuthoritativeUsage() || sh.inputTokens != 777, "partial contributors became billable")
 }

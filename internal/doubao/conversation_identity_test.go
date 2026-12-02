@@ -21,6 +21,7 @@ import (
 	"orchids-api/internal/prompt"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -47,9 +48,7 @@ func TestConversationCacheRetainsActiveScopesAndEvictsStaleOnes(t *testing.T) {
 func dialogClient(t *testing.T, acc *store.Account, owner, dialog string) *Client {
 	t.Helper()
 	c := NewFromAccount(acc, nil)
-	if err := c.bindConversationIdentity(middleware.WithAPIKeyFingerprint(t.Context(), owner), dialog); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, c.bindConversationIdentity(middleware.WithAPIKeyFingerprint(t.Context(), owner), dialog))
 	return c
 }
 
@@ -65,21 +64,15 @@ func TestDialogIdentityStableAcrossClientsAndCookieRefresh(t *testing.T) {
 	rotated := acc.Clone()
 	rotated.ClientCookie = `{"sessionid":"synthetic-refreshed-cookie"}`
 	refreshed := dialogClient(t, rotated, "caller-a", "dialog-a")
-	if !reflect.DeepEqual(a.dialogIdentity, refreshed.dialogIdentity) {
-		t.Fatal("ordinary Cookie refresh changed a named dialog identity")
-	}
+	testutil.True(t, reflect.DeepEqual(a.dialogIdentity, refreshed.dialogIdentity), "ordinary Cookie refresh changed a named dialog identity")
 	for _, id := range []string{a.dialogIdentity.deviceID, a.dialogIdentity.webID, a.dialogIdentity.teaUUID} {
-		if !regexp.MustCompile(`^[1-9][0-9]{18}$`).MatchString(id) {
-			t.Fatalf("invalid identifier format: %q", id)
-		}
+		testutil.Falsef(t, !regexp.MustCompile(`^[1-9][0-9]{18}$`).MatchString(id), "invalid identifier format: %q", id)
 	}
 	if a.dialogIdentity.webID != a.dialogIdentity.teaUUID || a.dialogIdentity.deviceID == acc.DoubaoDeviceID {
 		t.Fatal("dialog did not get its own complete identity tuple")
 	}
 	for _, secret := range []string{"caller-a", "dialog-a", "synthetic-old-session"} {
-		if strings.Contains(a.dialogIdentity.scope, secret) {
-			t.Fatal("conversation cache scope exposed caller data")
-		}
+		testutil.False(t, strings.Contains(a.dialogIdentity.scope, secret), "conversation cache scope exposed caller data")
 	}
 }
 
@@ -129,17 +122,13 @@ func TestConcurrentDialogIdentityDerivationDoesNotMutateCachedClient(t *testing.
 			t.Fatal("concurrent requests assigned different tuples to one dialog")
 		}
 	}
-	if prototype.dialogIdentity != nil {
-		t.Fatal("request changed the shared cached client")
-	}
+	testutil.False(t, prototype.dialogIdentity != nil, "request changed the shared cached client")
 }
 
 func TestInferenceUsesAutomaticDialogIdentityThroughoutProtocol(t *testing.T) {
 	s := sessionTestStore(t)
 	acc := sessionTestAccount()
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	before, _ := s.GetAccount(t.Context(), acc.ID)
 	type sent struct{ conversation, device, web, tea string }
 	var mu sync.Mutex
@@ -176,9 +165,7 @@ func TestInferenceUsesAutomaticDialogIdentityThroughoutProtocol(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			row.conversation = body.Meta.Conversation
 			mu.Lock()
-			if created[row.conversation] != row {
-				t.Error("chat identity differs from the creation identity")
-			}
+			testutil.CheckFalse(t, created[row.conversation] != row, "chat identity differs from the creation identity")
 			chats = append(chats, row)
 			mu.Unlock()
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -195,9 +182,7 @@ func TestInferenceUsesAutomaticDialogIdentityThroughoutProtocol(t *testing.T) {
 		c := newClientWithStore(fresh, cfg, s)
 		ctx := middleware.WithAPIKeyFingerprint(t.Context(), turn.owner)
 		req := upstream.UpstreamRequest{Model: "doubao", ConversationID: turn.dialog, Messages: []prompt.Message{{Role: "user", Content: prompt.MessageContent{Text: "synthetic input"}}}}
-		if err := c.SendRequestWithPayload(ctx, req, nil, nil); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, c.SendRequestWithPayload(ctx, req, nil, nil))
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -213,9 +198,7 @@ func TestInferenceUsesAutomaticDialogIdentityThroughoutProtocol(t *testing.T) {
 		t.Fatal("anonymous requests reused each other's dialog")
 	}
 	after, _ := s.GetAccount(t.Context(), acc.ID)
-	if !reflect.DeepEqual(before, after) {
-		t.Fatal("automatic identity selection modified stored credentials, verdicts or account settings")
-	}
+	testutil.True(t, reflect.DeepEqual(before, after), "automatic identity selection modified stored credentials, verdicts or account settings")
 }
 
 func TestConversationChallengeKeepsRefusedDeviceAndAccountGeneration(t *testing.T) {
@@ -247,9 +230,7 @@ func TestConversationChallengeKeepsRefusedDeviceAndAccountGeneration(t *testing.
 		t.Fatal("explicit acknowledgement failed to clear its challenge")
 	}
 	var required *verificationRequired
-	if !errors.As(challengeTestError(), &required) {
-		t.Fatal("challenge classification changed")
-	}
+	testutil.True(t, errors.As(challengeTestError(), &required), "challenge classification changed")
 }
 
 func TestConcurrentNamedDialogCreatesOneUpstreamChild(t *testing.T) {
@@ -280,9 +261,7 @@ func TestConcurrentNamedDialogCreatesOneUpstreamChild(t *testing.T) {
 			ready <- struct{}{}
 			<-start
 			id, err := c.conversationFor(t.Context(), c.jar())
-			if err != nil || id != "synthetic-single-child" {
-				t.Errorf("concurrent conversation: %q %v", id, err)
-			}
+			testutil.CheckFalsef(t, err != nil || id != "synthetic-single-child", "concurrent conversation: %q %v", id, err)
 		})
 	}
 	for range 16 {
@@ -301,9 +280,7 @@ func TestConcurrentNamedDialogCreatesOneUpstreamChild(t *testing.T) {
 func TestRefusedDialogUsesItsOwnChallengeAndNeverAutomaticallyRetries(t *testing.T) {
 	s := sessionTestStore(t)
 	acc := sessionTestAccount()
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	t.Cleanup(func() { clearChallenge(acc.ID) })
 	var chats atomic.Int32
 	var mu sync.Mutex
@@ -350,9 +327,7 @@ func TestParkedAccountCannotEscapeVerificationThroughANewDialog(t *testing.T) {
 	acc := sessionTestAccount()
 	acc.AuthStatus = store.AccountAuthStatusReauthRequired
 	acc.StatusCode, acc.StatusMessage = "403", "requires human verification"
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	t.Cleanup(func() { clearChallenge(acc.ID) })
 	noteChallenge(acc, challengeTestError())
 	before, _ := verification(acc)

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"math"
+	"orchids-api/internal/warpproto"
 	"os"
 	"os/signal"
 	"strings"
@@ -57,7 +58,7 @@ func validateGenerationPolicy(live, generate bool, model string, maxCredits floa
 	return nil
 }
 
-func checkReportedBudget(usage probeUsage, maxCredits float64) error {
+func checkReportedBudget(usage warpproto.Measurement, maxCredits float64) error {
 	if maxCredits <= 0 {
 		return nil
 	}

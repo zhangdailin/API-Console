@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -30,22 +31,16 @@ func TestToolDialectsPreserveSchemasNamesAndDescriptions(t *testing.T) {
 			t.Fatalf("dialect openAI=%t rejected raw: %v", openAI, err)
 		}
 		prepared, err := validateRequest(upstream.UpstreamRequest{Model: "model-a", Messages: []prompt.Message{textMessage("user", "lookup")}, Tools: []any{tool}})
-		if err != nil || len(prepared.Tools) != 1 {
-			t.Fatalf("dialect openAI=%t rejected: %v", openAI, err)
-		}
+		testutil.Falsef(t, err != nil || len(prepared.Tools) != 1, "dialect openAI=%t rejected: %v", openAI, err)
 		got := prepared.Tools[0]
 		encoded, _ := json.Marshal(got.Schema)
 		if got.Name != "Lookup_天气" || got.Description != " precise description \n" || string(encoded) != string(before) {
 			t.Fatalf("tool data changed: %+v schema=%s", got, encoded)
 		}
 		body, err := buildRequest("model-a", prepared)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		var wire warpapi.Request
-		if err := proto.Unmarshal(body, &wire); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, proto.Unmarshal(body, &wire))
 		declared := wire.GetMcpContext().GetServers()[0].GetTools()[0]
 		wireSchema, _ := json.Marshal(declared.GetInputSchema().AsMap())
 		if declared.GetName() != got.Name || declared.GetDescription() != got.Description || string(wireSchema) != string(before) {
@@ -53,9 +48,7 @@ func TestToolDialectsPreserveSchemasNamesAndDescriptions(t *testing.T) {
 		}
 	}
 	after, _ := json.Marshal(schema)
-	if string(after) != string(before) {
-		t.Fatal("schema mutated")
-	}
+	testutil.False(t, string(after) != string(before), "schema mutated")
 }
 
 func TestToolDialectsRejectUnknownAndWrongShapes(t *testing.T) {
@@ -105,9 +98,7 @@ func TestToolChoiceDialectsAndParallelDisable(t *testing.T) {
 		req.Tools = []any{dialectTool(map[string]any{"type": "object"}, false)}
 		req.ToolChoice, req.ParallelToolCalls = choice, &parallel
 		prepared, err := validateRequest(req)
-		if err != nil {
-			t.Fatalf("choice %v rejected: %v", choice, err)
-		}
+		testutil.Falsef(t, err != nil, "choice %v rejected: %v", choice, err)
 		mode, disabled, _ := parseToolChoice(choice)
 		if prepared.ParallelTools != (mode == "auto" && !disabled) || (len(prepared.Tools) == 0) != (mode == "none") {
 			t.Fatalf("choice %v produced tools=%v parallel=%t", choice, prepared.Tools, prepared.ParallelTools)
@@ -130,17 +121,13 @@ func TestToolChoiceDialectsAndParallelDisable(t *testing.T) {
 
 func TestNativeToolContentBlocksAllowOnlyExactTextShapes(t *testing.T) {
 	valid := `{"model":"model-a","tools":[{"name":"lookup","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"lookup"},{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"lookup","input":{"q":"x"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"text","text":"found"}],"is_error":false}]}]}`
-	if err := validateRawRequest(json.RawMessage(valid)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, validateRawRequest(json.RawMessage(valid)))
 	var req struct {
 		Model    string           `json:"model"`
 		Messages []prompt.Message `json:"messages"`
 		Tools    []any            `json:"tools"`
 	}
-	if err := json.Unmarshal([]byte(valid), &req); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal([]byte(valid), &req))
 	prepared, err := validateRequest(upstream.UpstreamRequest{Model: req.Model, Messages: req.Messages, Tools: req.Tools})
 	if err != nil || len(prepared.ToolResults) != 1 || prepared.ToolResults[0].Content != "found" {
 		t.Fatalf("native tool result not converted: %+v, %v", prepared, err)
@@ -166,16 +153,12 @@ func TestNativeToolContentBlocksAllowOnlyExactTextShapes(t *testing.T) {
 
 func TestOpenAIToolMessagesRoundTripAndUnknownZeroGuards(t *testing.T) {
 	raw := `{"model":"model-a","tools":[{"type":"function","function":{"name":"lookup","description":"find","parameters":{},"strict":false}}],"messages":[{"role":"user","content":"lookup"},{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"x\"}"}}]},{"role":"tool","tool_call_id":"c1","content":"found"}]}`
-	if err := validateRawRequest(json.RawMessage(raw)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, validateRawRequest(json.RawMessage(raw)))
 	var decoded struct {
 		Messages []prompt.Message `json:"messages"`
 		Tools    []any            `json:"tools"`
 	}
-	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal([]byte(raw), &decoded))
 	prepared, err := validateRequest(upstream.UpstreamRequest{Model: "model-a", Messages: decoded.Messages, Tools: decoded.Tools})
 	if err != nil || len(prepared.ToolResults) != 1 || prepared.ToolResults[0].Content != "found" {
 		t.Fatalf("OpenAI tool round trip failed: %+v %v", prepared, err)
@@ -199,9 +182,7 @@ func TestTranscriptPreservesHistoryAboveFormerLimit(t *testing.T) {
 	// boundary includes dialog labels/separators but excludes the system prefix.
 	messages := []prompt.Message{textMessage("user", "old"), textMessage("assistant", ""), textMessage("user", "now")}
 	overhead, ok := renderTranscript("", []prompt.Message{textMessage("user", "old"), textMessage("assistant", "x"), textMessage("user", "now")})
-	if !ok {
-		t.Fatal("fixture rejected")
-	}
+	testutil.True(t, ok, "fixture rejected")
 	messages[1].Content.Text = strings.Repeat("x", (64<<10)-(len(overhead)-1))
 	query, ok := renderTranscript("pinned", messages)
 	if !ok || len(query) != (64<<10)+len("System instructions:\npinned\n\n") {
@@ -224,9 +205,7 @@ func TestNormalizedToolBlocksCannotHideOtherVariants(t *testing.T) {
 		{Type: "text", Text: "hello", IsError: true},
 	} {
 		for _, role := range []string{"user", "assistant"} {
-			if validMessageBlock(block, role) {
-				t.Fatalf("mixed or wrongly shaped normalized block accepted: %+v", block)
-			}
+			testutil.Falsef(t, validMessageBlock(block, role), "mixed or wrongly shaped normalized block accepted: %+v", block)
 		}
 	}
 }

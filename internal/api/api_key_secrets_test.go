@@ -14,6 +14,7 @@ import (
 	"orchids-api/internal/config"
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestKeySecretLifecycleAndAdminAccess(t *testing.T) {
@@ -25,9 +26,7 @@ func TestKeySecretLifecycleAndAdminAccess(t *testing.T) {
 		t.Fatal("create failed or cache allowed", create.Code)
 	}
 	var key CreateKeyResponse
-	if err := json.Unmarshal(create.Body.Bytes(), &key); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(create.Body.Bytes(), &key))
 	url := fmt.Sprintf("/api/keys/%d/secret", key.ID)
 	handler := middleware.SessionAuthDynamic(func() (string, string) { return "admin-pass", "admin-token" }, a.HandleKeyByID)
 	for _, token := range []string{"", key.Key, "admin-token"} {
@@ -36,9 +35,7 @@ func TestKeySecretLifecycleAndAdminAccess(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		handler(rec, req)
 		if token != "admin-token" {
-			if rec.Code != 401 || strings.Contains(rec.Body.String(), key.Key) {
-				t.Fatal("unauthorized secret access")
-			}
+			testutil.False(t, rec.Code != 401 || strings.Contains(rec.Body.String(), key.Key), "unauthorized secret access")
 			continue
 		}
 		if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), key.Key) {
@@ -46,13 +43,9 @@ func TestKeySecretLifecycleAndAdminAccess(t *testing.T) {
 		}
 	}
 	raw, _ := mini.Get("secrets:api_keys:id:1")
-	if strings.Contains(raw, key.Key) || !strings.Contains(raw, "encrypted_secret") {
-		t.Fatal("plaintext persistence")
-	}
+	testutil.False(t, strings.Contains(raw, key.Key) || !strings.Contains(raw, "encrypted_secret"), "plaintext persistence")
 	wrong, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "secrets:", CredentialEncryptionKey: []byte("abcdefghijklmnopqrstuvwx12345678")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer wrong.Close()
 	if _, err = wrong.GetApiKeySecret(context.Background(), key.ID); err == nil {
 		t.Fatal("wrong master key decrypted secret")
@@ -79,13 +72,9 @@ func TestKeySecretLifecycleAndAdminAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret, err := s.GetApiKeySecret(context.Background(), key.ID)
-	if err != nil || secret != next.Key {
-		t.Fatal("rotation secret mismatch")
-	}
+	testutil.False(t, err != nil || secret != next.Key, "rotation secret mismatch")
 	current, _ := s.GetApiKeyByID(context.Background(), key.ID)
-	if current.BillingLimitUSDTicks != 1234 || current.BillingPeriodDays != 30 || current.RPMLimit != 20 {
-		t.Fatal("rotation lost policy")
-	}
+	testutil.False(t, current.BillingLimitUSDTicks != 1234 || current.BillingPeriodDays != 30 || current.RPMLimit != 20, "rotation lost policy")
 	var record map[string]any
 	raw, _ = mini.Get("secrets:api_keys:id:1")
 	json.Unmarshal([]byte(raw), &record)
@@ -94,17 +83,13 @@ func TestKeySecretLifecycleAndAdminAccess(t *testing.T) {
 	mini.Set("secrets:api_keys:id:1", string(bad))
 	rec := httptest.NewRecorder()
 	a.HandleKeyByID(rec, httptest.NewRequest("GET", url, nil))
-	if rec.Code != 503 || strings.Contains(rec.Body.String(), next.Key) {
-		t.Fatal("decryption failure did not fail closed")
-	}
+	testutil.False(t, rec.Code != 503 || strings.Contains(rec.Body.String(), next.Key), "decryption failure did not fail closed")
 }
 
 func TestLegacyKeysAndMissingCipher(t *testing.T) {
 	mini := miniredis.RunT(t)
 	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "legacy:"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer s.Close()
 	raw := "sk-legacy-secret"
 	hash := sha256.Sum256([]byte(raw))
@@ -115,22 +100,16 @@ func TestLegacyKeysAndMissingCipher(t *testing.T) {
 	a := New(s, "admin", "pass", &config.Config{})
 	rec := httptest.NewRecorder()
 	a.HandleKeyByID(rec, httptest.NewRequest("GET", fmt.Sprintf("/api/keys/%d/secret", key.ID), nil))
-	if rec.Code != 503 {
-		t.Fatal("unavailable secrets must use the generic error")
-	}
+	testutil.False(t, rec.Code != 503, "unavailable secrets must use the generic error")
 	if _, err = s.AuthorizeApiKey(context.Background(), raw); err != nil {
 		t.Fatal("legacy authentication changed", err)
 	}
 	rec = httptest.NewRecorder()
 	a.HandleKeys(rec, httptest.NewRequest("POST", "/api/keys", strings.NewReader(`{"name":"new"}`)))
-	if rec.Code != 500 {
-		t.Fatal("missing encryption must reject creation")
-	}
+	testutil.False(t, rec.Code != 500, "missing encryption must reject creation")
 	rec = httptest.NewRecorder()
 	a.HandleKeyByID(rec, httptest.NewRequest("POST", fmt.Sprintf("/api/keys/%d/rotate", key.ID), nil))
-	if rec.Code != 500 {
-		t.Fatal("missing encryption must reject rotation")
-	}
+	testutil.False(t, rec.Code != 500, "missing encryption must reject rotation")
 	if _, err = s.AuthorizeApiKey(context.Background(), raw); err != nil {
 		t.Fatal("failed rotation invalidated legacy")
 	}

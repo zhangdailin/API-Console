@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const requestModel grokbase.ModelScope = ProviderBuild
+
 func (h *Handler) accountCapacityAvailable(acc *store.Account) bool {
 	return grokbase.AccountCapacityAvailable(h.connTrackerSnapshot(), acc)
 }
@@ -50,10 +52,10 @@ func (h *Handler) markAccountStatus(ctx context.Context, acc *store.Account, err
 		message = err.Error()
 	}
 	provider := ProviderBuild
-	modelOnly := grokbase.ApplyAccountHold(ctx, h.affinityStore(), acc, status, message, requestModelFromContext(ctx), func() string {
+	modelOnly := grokbase.ApplyAccountHold(ctx, h.affinityStore(), acc, status, message, requestModel.From(ctx), func() string {
 		return provider + ":" + rateLimitIdentity(withRateLimitAccount(ctx, acc), "")
 	})
-	h.unbindAffinity(ctx, provider, acc.ID)
+	h.affinity.Unbind(ctx, h.affinityStore(), provider, acc.ID)
 	if !modelOnly {
 		h.base.MarkAccountStatus(ctx, acc, err)
 	}
@@ -61,35 +63,6 @@ func (h *Handler) markAccountStatus(ctx context.Context, acc *store.Account, err
 
 func (h *Handler) routeAllowsAccount(ctx context.Context, modelID string, accountID int64) bool {
 	return grokbase.RouteAllowsAccount(ctx, h.affinityStore(), normalizeModelID(modelID), accountID)
-}
-
-// modelScopeKey carries the model a request is for, so account selection can
-// skip an account that is cooling down for THAT model while still using it for
-// the account's other models.
-type modelScopeKey struct{}
-
-// WithRequestModel records the model on the request context for account
-// selection. It is threaded through the existing context so no selector
-// signature has to change.
-func WithRequestModel(ctx context.Context, modelID string) context.Context {
-	normalized := normalizeModelID(modelID)
-	if normalized == "" {
-		return ctx
-	}
-	return context.WithValue(ctx, modelScopeKey{}, normalized)
-}
-
-func requestModelFromContext(ctx context.Context) string {
-	model, _ := ctx.Value(modelScopeKey{}).(string)
-	return model
-}
-
-// accountUsableForModel reports whether the account may serve the current
-// request's model. The model-scoped cooldown is the persisted verdict of a
-// per-model failure: a throttled model must not remove the account's other
-// models from the pool.
-func accountUsableForModel(ctx context.Context, acc *store.Account) bool {
-	return grokbase.AccountUsableForModel(acc, requestModelFromContext(ctx))
 }
 
 func (s *chatAccountSession) Close() {

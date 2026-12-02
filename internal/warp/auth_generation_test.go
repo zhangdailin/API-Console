@@ -12,6 +12,7 @@ import (
 	"orchids-api/internal/config"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -33,9 +34,7 @@ func TestAuthenticationFallbackDoesNotReplayGeneration(t *testing.T) {
 					return authResponse(200, `{"id_token":"synthetic-renewed","refresh_token":"synthetic-rotated","expires_in":"3600"}`), nil
 				case "app.warp.dev/ai/multi-agent":
 					paid++
-					if r.Header.Get("Authorization") != "Bearer synthetic-renewed" {
-						t.Error("generation used an unrefreshed credential")
-					}
+					testutil.CheckFalse(t, r.Header.Get("Authorization") != "Bearer synthetic-renewed", "generation used an unrefreshed credential")
 					response := authResponse(status, stream)
 					response.Header.Set("Content-Type", "text/event-stream")
 					return response, nil
@@ -57,15 +56,11 @@ func TestMaintenanceRecordsTerminalCredentialVerdict(t *testing.T) {
 	s := newAuthStateTestStore(t)
 	acc := testAccount()
 	acc.WarpExpiresAt = time.Now().Add(-time.Hour)
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if r.URL.Path != "/v1/token" {
-			t.Error("terminal credentials reached catalog or generation")
-		}
+		testutil.CheckFalse(t, r.URL.Path != "/v1/token", "terminal credentials reached catalog or generation")
 		w.WriteHeader(400)
 		_, _ = io.WriteString(w, `{"error":{"message":"TOKEN_EXPIRED"}}`)
 	}))

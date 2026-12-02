@@ -6,13 +6,12 @@ import (
 	"github.com/alicebob/miniredis/v2"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestQuotaJobsKeepLocalAndObservedUsageSeparate(t *testing.T) {
 	s, err := store.New(store.Options{RedisAddr: miniredis.RunT(t).Addr()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	for _, plane := range []string{store.GrokProviderBuild, store.GrokProviderWeb} {
 		t.Run(plane, func(t *testing.T) {
@@ -24,15 +23,11 @@ func TestQuotaJobsKeepLocalAndObservedUsageSeparate(t *testing.T) {
 			}
 			account := &store.Account{AccountType: "grok", GrokProvider: plane, Enabled: true}
 			*window(account) = store.GrokQuotaWindow{Remaining: 20, HasRemaining: true}
-			if err := s.CreateAccount(t.Context(), account); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.CreateAccount(t.Context(), account))
 			load := func() *store.Account {
 				t.Helper()
 				row, err := s.GetAccount(t.Context(), account.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				return row
 			}
 			job := QuotaJob{Account: *account, Requests: 3}
@@ -45,9 +40,7 @@ func TestQuotaJobsKeepLocalAndObservedUsageSeparate(t *testing.T) {
 			// The queued job holds a stale account; a fresh observed allowance
 			// must be combined with the latest row and its usage counter.
 			row.Enabled = false
-			if err := s.UpdateAccount(t.Context(), row); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.UpdateAccount(t.Context(), row))
 			job.Requests = 2
 			observedQuota := func(row *store.Account) *float64 {
 				if plane == store.GrokProviderBuild {

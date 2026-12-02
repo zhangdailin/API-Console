@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"orchids-api/internal/channel"
+	"orchids-api/internal/testutil"
 )
 
 const modulePath = "orchids-api"
@@ -71,17 +72,13 @@ func withinAny(pkg string, roots []string) bool {
 func moduleRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "getwd: %v", err)
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
 			return dir
 		}
 		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("go.mod not found above the test directory")
-		}
+		testutil.False(t, parent == dir, "go.mod not found above the test directory")
 		dir = parent
 	}
 }
@@ -123,9 +120,7 @@ func internalImports(t *testing.T) map[string][]string {
 			}
 			return nil
 		})
-		if err != nil {
-			t.Fatalf("read imports under %s: %v", top, err)
-		}
+		testutil.Falsef(t, err != nil, "read imports under %s: %v", top, err)
 	}
 	out := make(map[string][]string, len(found))
 	for pkg, imports := range found {
@@ -159,9 +154,7 @@ func TestChannelPortStaysFreeOfImplementations(t *testing.T) {
 			t.Errorf("%s imports %s: the port must not know any channel implementation", portPackage, imported)
 		}
 	}
-	if len(imports[portPackage]) == 0 {
-		t.Fatalf("%s has no imports; the layering test is not reading the sources", portPackage)
-	}
+	testutil.Falsef(t, len(imports[portPackage]) == 0, "%s has no imports; the layering test is not reading the sources", portPackage)
 }
 
 // TestChannelsAreReachedOnlyThroughThePort is the rule that makes a channel a

@@ -17,6 +17,7 @@ import (
 
 	"orchids-api/internal/loadbalancer"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 type videoRestoreTransport func(*http.Request) (*http.Response, error)
@@ -26,9 +27,7 @@ func (f videoRestoreTransport) RoundTrip(r *http.Request) (*http.Response, error
 func TestCompletedVideoCanDownloadFromAnotherReplica(t *testing.T) {
 	mini := miniredis.RunT(t)
 	st, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "video-download:"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	oldRoot := cacheBaseDir
 	cacheBaseDir = t.TempDir()
@@ -46,18 +45,12 @@ func TestCompletedVideoCanDownloadFromAnotherReplica(t *testing.T) {
 	save := func(row *store.StoredVideoJob) {
 		t.Helper()
 		row.OwnerHash, row.Status, row.CreatedAt = "anonymous", "completed", time.Now().Unix()
-		if err := st.SaveStoredVideoJob(t.Context(), row, time.Hour); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, st.SaveStoredVideoJob(t.Context(), row, time.Hour))
 	}
 	save(&store.StoredVideoJob{ID: "video_origin", Provider: "build", VideoURL: origin, ContentPath: "/different/mount/video/missing.mp4"})
 	save(&store.StoredVideoJob{ID: "video_upload", Provider: "build", ContentPath: "/different/mount/video/upload.mp4", ContentName: "upload.mp4"})
-	if err := os.MkdirAll(filepath.Join(cacheBaseDir, "video"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cacheBaseDir, "video", "upload.mp4"), []byte("shared-video"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(filepath.Join(cacheBaseDir, "video"), 0700))
+	testutil.NoError(t, os.WriteFile(filepath.Join(cacheBaseDir, "video", "upload.mp4"), []byte("shared-video"), 0600))
 	for _, tc := range []struct{ id, want string }{{"video_origin", "rep"}, {"video_upload", "sha"}, {"video_origin", "rep"}} {
 		id, want := tc.id, tc.want
 		r := httptest.NewRequest(http.MethodGet, "/grok/v1/videos/"+id+"/content", nil)
@@ -76,15 +69,11 @@ func TestCompletedVideoCanDownloadFromAnotherReplica(t *testing.T) {
 func TestRecoveryDoesNotTakeOverAJobCompletedSinceListing(t *testing.T) {
 	mini := miniredis.RunT(t)
 	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "video-recovery-state:"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
 	row := &store.StoredVideoJob{ID: "fixture", OwnerHash: "owner", Status: "in_progress", CreatedAt: time.Now().Add(-3 * time.Minute).Unix()}
-	if err := s.SaveStoredVideoJob(ctx, row, time.Hour); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.SaveStoredVideoJob(ctx, row, time.Hour))
 	const original = "original-worker"
 	if ok, err := s.AcquireVideoJobLease(ctx, row.ID, row.OwnerHash, original, time.Second); err != nil || !ok {
 		t.Fatalf("original lease: %v, %v", ok, err)
@@ -102,9 +91,7 @@ func TestRecoveryDoesNotTakeOverAJobCompletedSinceListing(t *testing.T) {
 		t.Fatalf("an expired lease could still write: %v", err)
 	}
 	row.Status = "completed"
-	if err := s.SaveLeasedVideoJob(ctx, row, time.Hour, next); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.SaveLeasedVideoJob(ctx, row, time.Hour, next))
 	if err := s.SaveLeasedVideoJob(ctx, list[0], time.Hour, next); !errors.Is(err, store.ErrVideoJobLeaseLost) {
 		t.Fatalf("active lease could overwrite terminal status: %v", err)
 	}
@@ -122,9 +109,7 @@ func TestRecoveryDoesNotTakeOverAJobCompletedSinceListing(t *testing.T) {
 func TestLookupVideoJobReadsCurrentStatusFromOtherInstances(t *testing.T) {
 	mini := miniredis.RunT(t)
 	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "video-status-test:"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer s.Close()
 	handler := &Handler{lb: loadbalancer.NewWithCacheTTL(s, time.Second)}
 	ctx := context.Background()
@@ -134,16 +119,12 @@ func TestLookupVideoJobReadsCurrentStatusFromOtherInstances(t *testing.T) {
 	t.Cleanup(func() { videoJobsMu.Lock(); delete(videoJobs, id); videoJobsMu.Unlock() })
 	stored := storedVideoJobFromRuntime(local)
 	stored.Status, stored.Progress = "in_progress", 20
-	if err := s.SaveStoredVideoJob(ctx, stored, time.Minute); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.SaveStoredVideoJob(ctx, stored, time.Minute))
 	if got, err := handler.lookupVideoJob(ctx, id, owner); err != nil || got.Status != "in_progress" {
 		t.Fatalf("stale first status: %+v", got)
 	}
 	stored.Status, stored.Progress = "completed", 100
-	if err := s.SaveStoredVideoJob(ctx, stored, time.Minute); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.SaveStoredVideoJob(ctx, stored, time.Minute))
 	if got, err := handler.lookupVideoJob(ctx, id, owner); err != nil || got.Status != "completed" {
 		t.Fatalf("stale final status: %+v", got)
 	}

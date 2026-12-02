@@ -51,15 +51,11 @@ func TestCLIStreamingNegotiatesUnbufferedSSE(t *testing.T) {
 	defer server.Close()
 	client, account := headerTimeoutTestClient(t, server, time.Second)
 	resp, err := client.doResponsesOnceAt(context.Background(), account, "/responses", map[string]any{"model": "grok-test", "stream": true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	resp.Body.Close()
 	headers := <-seen
 	if headers.Get("Accept") != "text/event-stream" || headers.Get("Accept-Encoding") != "identity" {
 		t.Fatalf("unexpected headers: accept=%q encoding=%q", headers.Get("Accept"), headers.Get("Accept-Encoding"))
 	}
-	if headers.Get("X-XAI-Token-Auth") == "" || headers.Get("Authorization") == "" {
-		t.Fatal("OAuth identity lost")
-	}
+	testutil.False(t, headers.Get("X-XAI-Token-Auth") == "" || headers.Get("Authorization") == "", "OAuth identity lost")
 }

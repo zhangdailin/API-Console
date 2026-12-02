@@ -12,6 +12,7 @@ import (
 	"orchids-api/internal/channel"
 	"orchids-api/internal/loadbalancer"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestOpsPoolsReadOnlyScopeAndCapacity(t *testing.T) {
@@ -26,15 +27,11 @@ func TestOpsPoolsReadOnlyScopeAndCapacity(t *testing.T) {
 		{AccountType: "workbuddy", Name: "other", Enabled: true},
 	}
 	for _, acc := range accounts {
-		if err := s.CreateAccount(ctx, acc); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, s.CreateAccount(ctx, acc))
 	}
 	for _, account := range accounts[:2] {
 		release, ok := tracker.Reserve(t.Context(), account.ID, 0)
-		if !ok {
-			t.Fatal("failed to reserve a slot")
-		}
+		testutil.True(t, ok, "failed to reserve a slot")
 		defer release()
 	}
 	read := func(path string) map[string]any {
@@ -45,20 +42,14 @@ func TestOpsPoolsReadOnlyScopeAndCapacity(t *testing.T) {
 			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 		}
 		var result map[string]any
-		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
-		if rec.Header().Get("Cache-Control") != "no-store" {
-			t.Fatal("capacity response may be cached")
-		}
+		testutil.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		testutil.False(t, rec.Header().Get("Cache-Control") != "no-store", "capacity response may be cached")
 		return result
 	}
 	all := read("/api/ops/pools")
 	// The live traffic screen renders a fixed channel set; channels it hides
 	// must not add a row here, or the screen's pool totals stop matching.
-	if len(all["rows"].([]any)) != len(channel.FlowDefinitions()) {
-		t.Fatal("the pool must retain one stable row per flow channel")
-	}
+	testutil.False(t, len(all["rows"].([]any)) != len(channel.FlowDefinitions()), "the pool must retain one stable row per flow channel")
 	scoped := read("/api/ops/pools?channel=cline")
 	rows := scoped["rows"].([]any)
 	row := rows[0].(map[string]any)
@@ -71,26 +62,16 @@ func TestOpsPoolsReadOnlyScopeAndCapacity(t *testing.T) {
 		}
 	}
 	saved, err := s.GetAccount(ctx, accounts[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if saved.ClineAccessToken != "must-not-leak" || saved.ClineRefreshToken != "never-refresh" {
-		t.Fatal("monitoring changed credentials")
-	}
+	testutil.NoError(t, err)
+	testutil.False(t, saved.ClineAccessToken != "must-not-leak" || saved.ClineRefreshToken != "never-refresh", "monitoring changed credentials")
 	raw, _ := json.Marshal(scoped)
-	if len(raw) == 0 {
-		t.Fatal("empty response")
-	}
+	testutil.False(t, len(raw) == 0, "empty response")
 	for _, secret := range []string{"must-not-leak", "never-refresh"} {
-		if strings.Contains(string(raw), secret) {
-			t.Fatal("pool endpoint exposed credentials")
-		}
+		testutil.False(t, strings.Contains(string(raw), secret), "pool endpoint exposed credentials")
 	}
 	for _, r := range rows {
 		for key := range r.(map[string]any) {
-			if key == "name" || key == "id" || key == "cline_access_token" {
-				t.Fatal("pool endpoint exposed account identity")
-			}
+			testutil.False(t, key == "name" || key == "id" || key == "cline_access_token", "pool endpoint exposed account identity")
 		}
 	}
 }
@@ -111,9 +92,7 @@ func TestOpsPoolsFailuresAreNotIdleCapacity(t *testing.T) {
 	a.connTracker = failedMonitoringCounts{loadbalancer.NewMemoryConnTracker()}
 	rec := httptest.NewRecorder()
 	a.HandleOpsPools(rec, httptest.NewRequest("GET", "/api/ops/pools", nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatal("failed Redis capacity read looked idle")
-	}
+	testutil.False(t, rec.Code != http.StatusServiceUnavailable, "failed Redis capacity read looked idle")
 	a.connTracker = nil
 	rec = httptest.NewRecorder()
 	a.HandleOpsPools(rec, httptest.NewRequest("GET", "/api/ops/pools", nil))
@@ -123,20 +102,12 @@ func TestOpsPoolsFailuresAreNotIdleCapacity(t *testing.T) {
 			ConcurrencyAvailable bool `json:"concurrency_available"`
 		}
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
-	if rec.Code != 200 || len(result.Rows) != len(channel.FlowDefinitions()) {
-		t.Fatal("missing tracker must retain account counts")
-	}
+	testutil.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	testutil.False(t, rec.Code != 200 || len(result.Rows) != len(channel.FlowDefinitions()), "missing tracker must retain account counts")
 	for _, row := range result.Rows {
-		if row.CapacityAvailable || row.ConcurrencyAvailable {
-			t.Fatal("unknown capacity became zero capacity")
-		}
+		testutil.False(t, row.CapacityAvailable || row.ConcurrencyAvailable, "unknown capacity became zero capacity")
 	}
 	rec = httptest.NewRecorder()
 	(&API{}).HandleOpsPools(rec, httptest.NewRequest("GET", "/api/ops/pools", nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatal("missing store looked like a healthy empty pool")
-	}
+	testutil.False(t, rec.Code != http.StatusServiceUnavailable, "missing store looked like a healthy empty pool")
 }

@@ -4,19 +4,17 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestOutputEvidenceRecoversAfterOversizedFragmentedEvent(t *testing.T) {
 	var detector tokenSSEDetector
 	oversized := []byte("data: " + strings.Repeat("x", maxTokenEventBytes+1) + "\r\n\r\n")
 	for i := 0; i < len(oversized); i += 127 {
-		if detector.observe(oversized[i:min(i+127, len(oversized))]) {
-			t.Fatal("oversized event counted as output")
-		}
+		testutil.False(t, detector.observe(oversized[i:min(i+127, len(oversized))]), "oversized event counted as output")
 	}
-	if cap(detector.line) > 64<<10 || cap(detector.data) > 64<<10 {
-		t.Fatal("oversized event retained in stream buffers")
-	}
+	testutil.False(t, cap(detector.line) > 64<<10 || cap(detector.data) > 64<<10, "oversized event retained in stream buffers")
 	frame := []byte("event: content_block_delta\r\ndata: {\"delta\":{\"text\":\"你好\"}}\r\n\r\n")
 	generated := false
 	for _, part := range frame {
@@ -31,13 +29,9 @@ func TestOutputEvidenceSurvivesFragmentedWritesAndSeparatesReasoning(t *testing.
 	w := NewTracedResponseWriter(httptest.NewRecorder())
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"thought\"}}]}\n"))
-	if !w.ContentWriteAt().IsZero() {
-		t.Fatal("incomplete event counted")
-	}
+	testutil.True(t, w.ContentWriteAt().IsZero(), "incomplete event counted")
 	w.Write([]byte("\n"))
-	if w.ContentWriteAt().IsZero() || !w.visibleWriteAt.IsZero() {
-		t.Fatal("reasoning confused with visible answer")
-	}
+	testutil.False(t, w.ContentWriteAt().IsZero() || !w.visibleWriteAt.IsZero(), "reasoning confused with visible answer")
 	w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}},{\"finish_reason\":\"length\"}]}\n\n"))
 	if w.visibleWriteAt.IsZero() || !w.tokenDetector.reasoning || !isTokenTruncation(w.tokenDetector.finish) {
 		t.Fatal("lost late text or finish evidence")
@@ -53,14 +47,10 @@ func TestOutputSignalsControlFramesAndToolOnly(t *testing.T) {
 		t.Fatal("tool-only evidence lost")
 	}
 	d.observe([]byte("event: response.incomplete\ndata: {\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n"))
-	if !isTokenTruncation(d.finish) {
-		t.Fatal("Responses truncation lost")
-	}
+	testutil.True(t, isTokenTruncation(d.finish), "Responses truncation lost")
 }
 
 func TestToolIdentityAloneDoesNotCountAsOutput(t *testing.T) {
 	s := streamOutputSignals("", []byte(`{"choices":[{"delta":{"tool_calls":[{"id":"call_1"}]}}]}`))
-	if s.tool {
-		t.Fatal("tool ID is not generated tool content")
-	}
+	testutil.False(t, s.tool, "tool ID is not generated tool content")
 }

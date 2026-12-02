@@ -63,8 +63,7 @@ func TestHandleAccountByID_PutPreservesGrokOAuthTokens(t *testing.T) {
 	body := `{"account_type":"grok","credential_type":"oauth","name":"oauth-acc","enabled":false,"oauth_access_token":"","oauth_refresh_token":""}`
 	req := httptest.NewRequest(http.MethodPut, "/api/accounts/"+strconv.FormatInt(acc.ID, 10), strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	a.HandleAccountByID(rec, req)
+	rec := testutil.RecordResponse(req, a.HandleAccountByID)
 	testutil.Equal(t, rec.Code, http.StatusOK)
 
 	got, err := s.GetAccount(context.Background(), acc.ID)
@@ -82,8 +81,7 @@ func TestHandleAccounts_PostRejectsEmptyGrokOAuth(t *testing.T) {
 	body := `{"account_type":"grok","credential_type":"oauth","enabled":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/accounts", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	a.HandleAccounts(rec, req)
+	rec := testutil.RecordResponse(req, a.HandleAccounts)
 	testutil.Equal(t, rec.Code, http.StatusBadRequest)
 	testutil.MustContain(t, rec.Body.String(), "missing oauth token")
 }

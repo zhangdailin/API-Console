@@ -15,24 +15,21 @@ import (
 	"orchids-api/internal/loadbalancer"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func warpSelectionTest(t *testing.T, serve func(http.ResponseWriter, *http.Request)) (*Handler, *store.Store, *store.Account) {
 	t.Helper()
 	mini := miniredis.RunT(t)
 	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "warp-selection:", CredentialEncryptionKey: []byte("01234567890123456789012345678901")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	srv := httptest.NewServer(http.HandlerFunc(serve))
 	t.Cleanup(srv.Close)
 	h := NewWithLoadBalancer(&config.Config{WarpBaseURL: srv.URL, WarpTokenBaseURL: srv.URL, WarpFirebaseBaseURL: srv.URL}, loadbalancer.NewWithCacheTTL(s, time.Hour))
 	t.Cleanup(h.Close)
 	acc := &store.Account{AccountType: "warp", Name: "admin name", Weight: 3, Enabled: true, WarpAccessToken: "synthetic-access", WarpRefreshToken: "synthetic-refresh", WarpExpiresAt: time.Now().Add(time.Hour), WarpModelIDs: []string{"model-a"}, WarpModelsSyncedAt: time.Now().Add(-time.Hour)}
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	return h, s, acc
 }
 
@@ -44,9 +41,7 @@ func TestWarpSelectionPrefersFreshEligibleAccount(t *testing.T) {
 	fresh := acc.Clone()
 	fresh.ID = 0
 	fresh.WarpModelsSyncedAt = time.Now()
-	if err := s.CreateAccount(t.Context(), fresh); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), fresh))
 	got, err := h.selectAccountRecord(t.Context(), "warp", nil, "model-a")
 	if err != nil || got.ID != fresh.ID || calls.Load() != 0 {
 		t.Fatal("stale account displaced a ready account or caused unnecessary refresh")
@@ -87,9 +82,7 @@ func TestWarpSelectionRefreshesConcurrentStaleCandidatesOnce(t *testing.T) {
 		t.Fatalf("catalog=%d generation=%d", catalogs.Load(), paid.Load())
 	}
 	got, err := s.GetAccount(t.Context(), acc.ID)
-	if err != nil || got.Name != "admin name" || got.Weight != 3 {
-		t.Fatal("catalog write overwrote admin state")
-	}
+	testutil.False(t, err != nil || got.Name != "admin name" || got.Weight != 3, "catalog write overwrote admin state")
 }
 
 func TestWarpSelectionDoesNotUseFailedOrReplacedCatalog(t *testing.T) {
@@ -100,9 +93,7 @@ func TestWarpSelectionDoesNotUseFailedOrReplacedCatalog(t *testing.T) {
 			var calls atomic.Int64
 			h, db, account := warpSelectionTest(t, func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
-				if r.URL.Path != "/graphql/v2" {
-					t.Error("refresh escaped catalog endpoint")
-				}
+				testutil.CheckFalse(t, r.URL.Path != "/graphql/v2", "refresh escaped catalog endpoint")
 				if mode == "unavailable" {
 					w.WriteHeader(503)
 					return
@@ -121,9 +112,7 @@ func TestWarpSelectionDoesNotUseFailedOrReplacedCatalog(t *testing.T) {
 						latest.WarpAccessToken = "synthetic-new-access"
 						latest.WarpRefreshToken = "synthetic-new-refresh"
 					}
-					if err := s.UpdateAccount(t.Context(), latest); err != nil {
-						t.Error(err)
-					}
+					testutil.CheckNoError(t, s.UpdateAccount(t.Context(), latest))
 				}
 				response := selectionCatalog
 				if mode == "unsupported" {
@@ -139,9 +128,7 @@ func TestWarpSelectionDoesNotUseFailedOrReplacedCatalog(t *testing.T) {
 				t.Fatalf("unexpected control-plane retries: %d", calls.Load())
 			}
 			latest, err := s.GetAccount(t.Context(), acc.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if mode == "disabled" && (latest.Enabled || latest.Name != "disabled by administrator") {
 				t.Fatal("refresh undid administrator disable")
 			}
@@ -158,9 +145,7 @@ func TestWarpSelectionRefreshBudgetAndCancellation(t *testing.T) {
 	for range 4 {
 		copy := acc.Clone()
 		copy.ID = 0
-		if err := s.CreateAccount(t.Context(), copy); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, s.CreateAccount(t.Context(), copy))
 	}
 	if _, err := h.selectAccountRecord(t.Context(), "warp", nil, "model-a"); err == nil || calls.Load() != 3 {
 		t.Fatalf("refresh budget not enforced: calls=%d err=%v", calls.Load(), err)

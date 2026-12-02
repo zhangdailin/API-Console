@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"orchids-api/internal/httpserver"
+	"orchids-api/internal/testutil"
 )
 
 func TestConsumeSSEDataRetainedAndRewritten(t *testing.T) {
@@ -29,9 +30,7 @@ func TestConsumeSSEDataRetainedAndRewritten(t *testing.T) {
 	}
 	var raw bytes.Buffer
 	for _, event := range events {
-		if err := event.WriteFrame(&raw); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, event.WriteFrame(&raw))
 	}
 	if raw.String() != input {
 		t.Fatalf("raw frames changed: %q", raw.String())
@@ -47,9 +46,7 @@ func TestRewrittenSSEFrameUsesCheckedWriter(t *testing.T) {
 	event.SetData(`{"delta":"hello"}`)
 	var out bytes.Buffer
 	writer := &httpserver.CheckedStreamWriter{Target: &out}
-	if err := event.WriteFrame(writer); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, event.WriteFrame(writer))
 	if got, want := out.String(), "event: response.output_text.delta\ndata: {\"delta\":\"hello\"}\n\n"; got != want {
 		t.Fatalf("frame=%q, want %q", got, want)
 	}
@@ -57,9 +54,7 @@ func TestRewrittenSSEFrameUsesCheckedWriter(t *testing.T) {
 	// Fields outside event/data must still be emitted by the generic renderer.
 	event.ID = "cursor"
 	out.Reset()
-	if err := event.WriteFrame(writer); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, event.WriteFrame(writer))
 	if !strings.Contains(out.String(), "id: cursor\n") {
 		t.Fatalf("rewritten frame lost id: %q", out.String())
 	}

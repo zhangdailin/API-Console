@@ -16,20 +16,17 @@ import (
 	"orchids-api/internal/config"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestOfficialLoginPendingExchangeBuild(t *testing.T) {
 	pending := true
 	token := "header." + base64.RawURLEncoding.EncodeToString([]byte(`{"email":"test@example.invalid","sub":"test-user"}`)) + ".signature"
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			t.Error(err)
-		}
+		testutil.CheckNoError(t, r.ParseForm())
 		switch r.URL.Path {
 		case "/api/v1/oauth/device/auth":
-			if r.PostForm.Get("client_id") != "warp-agent-cli" {
-				t.Error("wrong device client")
-			}
+			testutil.CheckFalse(t, r.PostForm.Get("client_id") != "warp-agent-cli", "wrong device client")
 			_, _ = w.Write([]byte(`{"device_code":"synthetic-device","user_code":"TEST","verification_uri":"https://app.warp.dev/device","expires_in":600,"interval":2}`))
 		case "/api/v1/oauth/token":
 			if r.PostForm.Get("device_code") != "synthetic-device" || r.PostForm.Get("grant_type") != "urn:ietf:params:oauth:grant-type:device_code" {
@@ -47,9 +44,7 @@ func TestOfficialLoginPendingExchangeBuild(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"idToken":"` + token + `","refreshToken":"synthetic-durable","expiresIn":"3600"}`))
 		case "/graphql/v2":
-			if r.Header.Get("Authorization") != "Bearer "+token {
-				t.Error("catalog unauthenticated")
-			}
+			testutil.CheckFalse(t, r.Header.Get("Authorization") != "Bearer "+token, "catalog unauthenticated")
 			_, _ = w.Write([]byte(`{"data":{"user":{"__typename":"UserOutput","user":{"workspaces":[{"featureModelChoice":{"agentMode":{"choices":[{"id":"model-a"}]}}}]}}}}`))
 		default:
 			t.Error("unexpected login path")
@@ -60,28 +55,20 @@ func TestOfficialLoginPendingExchangeBuild(t *testing.T) {
 	cfg := testConfig(s.URL)
 	port := loginPort()
 	ch, err := port.Start(context.Background(), cfg)
-	if err != nil || ch.UserCode != "TEST" {
-		t.Fatalf("start failed %v", err)
-	}
+	testutil.Falsef(t, err != nil || ch.UserCode != "TEST", "start failed %v", err)
 	if _, err = port.Exchange(context.Background(), cfg, ch); !errors.Is(err, ErrAuthPending) {
 		t.Fatal("pending not classified")
 	}
 	pending = false
 	grant, err := port.Exchange(context.Background(), cfg, ch)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	acc, err := port.Build(context.Background(), cfg, "login-id", ch, grant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if acc.WarpRefreshToken != "synthetic-durable" || acc.Email != "test@example.invalid" || acc.UserID != "test-user" || len(acc.WarpModelIDs) != 1 {
 		t.Fatal("wrong login account")
 	}
 	adminPort().Project(acc)
-	if acc.WarpAccessToken != "" || acc.WarpRefreshToken != "" {
-		t.Fatal("login credential leaked")
-	}
+	testutil.False(t, acc.WarpAccessToken != "" || acc.WarpRefreshToken != "", "login credential leaked")
 }
 func TestMissingFirebaseKeyMakesNoNetwork(t *testing.T) {
 	t.Setenv("ORCHIDS_WARP_FIREBASE_API_KEY", "")
@@ -96,21 +83,15 @@ func TestMissingFirebaseKeyMakesNoNetwork(t *testing.T) {
 func TestRefreshRotatesAtomicallyAndEncryptedPersistence(t *testing.T) {
 	mini := miniredis.RunT(t)
 	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "warp-test:", CredentialEncryptionKey: []byte("01234567890123456789012345678901")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer s.Close()
 	acc := testAccount()
 	acc.WarpExpiresAt = time.Now().Add(-time.Hour)
-	if err := s.CreateAccount(context.Background(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(context.Background(), acc))
 	var refreshes atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		refreshes.Add(1)
-		if r.URL.Path != "/v1/token" {
-			t.Error("refresh reached wrong endpoint")
-		}
+		testutil.CheckFalse(t, r.URL.Path != "/v1/token", "refresh reached wrong endpoint")
 		_ = r.ParseForm()
 		if r.PostForm.Get("grant_type") != "refresh_token" || r.PostForm.Get("refresh_token") != "synthetic-refresh" {
 			t.Error("wrong refresh form")
@@ -126,15 +107,11 @@ func TestRefreshRotatesAtomicallyAndEncryptedPersistence(t *testing.T) {
 		go func(c *Client) {
 			defer wg.Done()
 			token, err := c.accessToken(context.Background())
-			if err != nil || token != "synthetic-renewed-access" {
-				t.Error("rotation failed")
-			}
+			testutil.CheckFalse(t, err != nil || token != "synthetic-renewed-access", "rotation failed")
 		}(c)
 	}
 	wg.Wait()
-	if refreshes.Load() != 1 {
-		t.Fatal("rotating grant spent more than once")
-	}
+	testutil.False(t, refreshes.Load() != 1, "rotating grant spent more than once")
 	stored, err := s.GetAccount(context.Background(), acc.ID)
 	if err != nil || stored.WarpRefreshToken != "synthetic-rotated-refresh" || stored.WarpAccessToken != "synthetic-renewed-access" {
 		t.Fatal("rotation not durable")
@@ -160,12 +137,8 @@ func TestAdminOfficialLoginOnly(t *testing.T) {
 		t.Fatal("edit lost credential")
 	}
 	edit = &store.Account{WarpRefreshToken: "pasted"}
-	if admin.PrepareUpdate(edit, existing) == nil {
-		t.Fatal("credential edit allowed")
-	}
-	if admin.Login == nil || !admin.Login.BuildVerifies {
-		t.Fatal("official login not registered")
-	}
+	testutil.False(t, admin.PrepareUpdate(edit, existing) == nil, "credential edit allowed")
+	testutil.False(t, admin.Login == nil || !admin.Login.BuildVerifies, "official login not registered")
 }
 
 // A transient catalog/quota outage must not discard the credential that the
@@ -182,13 +155,7 @@ func TestBuildSurvivesCatalogAndQuotaFailure(t *testing.T) {
 	cfg := testConfig(s.URL)
 	grant := Credentials{AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh", ExpiresAt: time.Now().Add(time.Hour), Email: "user@example.invalid", UserID: "uid"}
 	acc, err := loginPort().Build(context.Background(), cfg, "login-id", provider.LoginChallenge{}, grant)
-	if err != nil {
-		t.Fatalf("transient catalog outage discarded the login: %v", err)
-	}
-	if acc.WarpRefreshToken != "synthetic-refresh" {
-		t.Fatal("credential was not retained")
-	}
-	if len(acc.WarpModelIDs) != 0 {
-		t.Fatal("failed catalog invented model IDs")
-	}
+	testutil.Falsef(t, err != nil, "transient catalog outage discarded the login: %v", err)
+	testutil.False(t, acc.WarpRefreshToken != "synthetic-refresh", "credential was not retained")
+	testutil.False(t, len(acc.WarpModelIDs) != 0, "failed catalog invented model IDs")
 }

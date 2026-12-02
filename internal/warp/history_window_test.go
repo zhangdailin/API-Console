@@ -14,6 +14,7 @@ import (
 
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -46,14 +47,10 @@ func longHarnessRequest() upstream.UpstreamRequest {
 
 func TestLongHarnessHistoryPreservesAllHistoryAndCurrentToolResult(t *testing.T) {
 	req := longHarnessRequest()
-	if len(req.Messages) != 24 {
-		t.Fatal("fixture no longer matches the observed message count")
-	}
+	testutil.False(t, len(req.Messages) != 24, "fixture no longer matches the observed message count")
 	before, _ := json.Marshal(req)
 	prepared, err := validateRequest(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if len(prepared.Tools) != 111 || len(prepared.ToolResults) != 1 || prepared.ToolResults[0].ID != "call-8" || prepared.ToolResults[0].Name != "synthetic_echo" || prepared.ToolResults[0].Content != "safe result" || prepared.ToolRounds != 0 {
 		t.Fatal("history trimming lost tool declarations, current result or trusted budget separation")
 	}
@@ -64,9 +61,7 @@ func TestLongHarnessHistoryPreservesAllHistoryAndCurrentToolResult(t *testing.T)
 		t.Fatal("bound continuation replayed old dialog or lost current instructions")
 	}
 	after, _ := json.Marshal(req)
-	if string(before) != string(after) {
-		t.Fatal("trimming mutated caller-owned history")
-	}
+	testutil.False(t, string(before) != string(after), "trimming mutated caller-owned history")
 }
 
 func TestHistoryCountAndBytesDoNotTrimConversation(t *testing.T) {
@@ -121,9 +116,7 @@ func TestLongHistoryContinuationHasNoGenerationBudget(t *testing.T) {
 		message := integrityMCP(t, "bound-message", "call-8", "synthetic_echo", map[string]any{}, proto.String(clientMCPServerID))
 		continuationApply(t, state, continuationCreate(message))
 		initial, err := state.snapshot()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if !c.bindings.saveScoped(ctx, 7, req.Model, "call-8", callBinding{ConversationID: "window-conversation", RootTaskContext: initial, ToolRounds: rounds}) {
 			t.Fatal("binding seed failed")
 		}
@@ -133,9 +126,7 @@ func TestLongHistoryContinuationHasNoGenerationBudget(t *testing.T) {
 			calls++
 			raw, readErr := io.ReadAll(r.Body)
 			var wire warpapi.Request
-			if readErr != nil || proto.Unmarshal(raw, &wire) != nil {
-				t.Fatal("invalid resumed protobuf")
-			}
+			testutil.False(t, readErr != nil || proto.Unmarshal(raw, &wire) != nil, "invalid resumed protobuf")
 			inputs := wire.GetInput().GetUserInputs().GetInputs()
 			if len(inputs) != 2 || inputs[0].GetToolCallResult().GetToolCallId() != "call-8" || wire.GetMetadata().GetConversationId() != "window-conversation" || len(wire.GetTaskContext().GetTasks()) != 1 {
 				t.Fatal("history window lost the original owned MCP continuation")

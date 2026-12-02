@@ -204,9 +204,7 @@ func TestAcquireReservedAccountSelection_WaitsForShortLease(t *testing.T) {
 	}
 	testutil.NoError(t, err, "acquireReservedAccountSelection() error = %v")
 	testutil.Falsef(t, chosen == nil || chosen.ID != acc.ID, "selected account = %#v, want account %d", chosen, acc.ID)
-	if trackedID == nil {
-		t.Fatal("missing account slot release")
-	}
+	testutil.False(t, trackedID == nil, "missing account slot release")
 	testutil.Equal(t, tracker.GetCount(acc.ID), 1)
 	h.releaseTrackedAccount(trackedID)
 	release() // The client cache lease is separate from the concurrency slot.
@@ -265,9 +263,7 @@ func TestAcquireReservedAccountSelection_WaitsForBusyAccountLease(t *testing.T) 
 	}
 	testutil.NoError(t, err, "acquireReservedAccountSelection() error = %v")
 	testutil.Falsef(t, chosen == nil || chosen.ID != acc.ID, "selected account = %#v, want account %d", chosen, acc.ID)
-	if trackedID == nil {
-		t.Fatal("missing account slot release")
-	}
+	testutil.False(t, trackedID == nil, "missing account slot release")
 	testutil.Equal(t, tracker.GetCount(acc.ID), 1)
 	h.releaseTrackedAccount(trackedID)
 	release() // The client cache lease is separate from the concurrency slot.

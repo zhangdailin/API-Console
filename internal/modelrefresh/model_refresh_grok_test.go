@@ -192,9 +192,7 @@ func TestGrokCatalogPanicIsAccountFailureWithoutPruning(t *testing.T) {
 			report, err := discoverGrokModelsReport(ctx, &config.Config{}, s, workers)
 			testutil.NoError(t, err)
 			succeeded, failed := report.counts()
-			if succeeded != 1 || failed != 1 {
-				t.Fatalf("counts=%d/%d", succeeded, failed)
-			}
+			testutil.Falsef(t, succeeded != 1 || failed != 1, "counts=%d/%d", succeeded, failed)
 			for _, attempt := range report.Attempts {
 				if attempt.Err != nil && attempt.Err.Error() != "task panicked" {
 					t.Fatalf("unsafe task error: %v", attempt.Err)
@@ -202,9 +200,7 @@ func TestGrokCatalogPanicIsAccountFailureWithoutPruning(t *testing.T) {
 			}
 			result, err := syncModelsForChannelConcurrent(ctx, &config.Config{}, s, "Grok", workers)
 			testutil.NoError(t, err)
-			if !result.Partial || result.AccountsFailed != 1 || result.Deleted != 0 {
-				t.Fatalf("result=%+v", result)
-			}
+			testutil.Falsef(t, !result.Partial || result.AccountsFailed != 1 || result.Deleted != 0, "result=%+v", result)
 			_, err = s.GetModelByChannelAndModelID(ctx, "Grok", "old")
 			testutil.NoError(t, err)
 		})

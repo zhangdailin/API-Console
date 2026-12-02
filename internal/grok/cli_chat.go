@@ -61,7 +61,7 @@ func (h *Handler) openCLIAccountSessionByID(ctx context.Context, accountID int64
 	if err != nil {
 		return nil, fmt.Errorf("stored response account is unavailable: %w", err)
 	}
-	if acc == nil || !acc.Enabled || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) || !h.routeAllowsAccount(ctx, modelID, acc.ID) || !accountUsableForModel(ctx, acc) || accountpolicy.AccountHeld(acc, time.Now()) || !h.accountCapacityAvailable(acc) {
+	if acc == nil || !acc.Enabled || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) || !h.routeAllowsAccount(ctx, modelID, acc.ID) || !requestModel.Allows(ctx, acc) || accountpolicy.AccountHeld(acc, time.Now()) || !h.accountCapacityAvailable(acc) {
 		return nil, fmt.Errorf("stored response account is unavailable")
 	}
 	token := strings.TrimSpace(acc.OAuthAccessToken)
@@ -89,10 +89,10 @@ func (h *Handler) openCLIAccountSession(ctx context.Context, excludeIDs []int64,
 	// The model travels on the context so the pool filters every provider with one
 	// rule; a caller that already set it (the responses handler) is not overridden
 	// because the value is identical.
-	ctx = WithRequestModel(ctx, modelID)
-	if pinnedID := h.affinityAccount(ctx, ProviderBuild); pinnedID != 0 && !containsAccountID(excludeIDs, pinnedID) {
+	ctx = requestModel.With(ctx, modelID)
+	if pinnedID := h.affinity.Account(ctx, h.affinityStore(), ProviderBuild); pinnedID != 0 && !slices.Contains(excludeIDs, pinnedID) {
 		if pinned, err := h.openCLIAccountSessionByID(ctx, pinnedID, modelID); err == nil {
-			if accountAffinityUsable(pinned.acc) {
+			if grokbase.AccountAffinityUsable(pinned.acc) {
 				return pinned, nil
 			}
 			pinned.Close()
@@ -102,7 +102,7 @@ func (h *Handler) openCLIAccountSession(ctx context.Context, excludeIDs []int64,
 	prepare := func(accounts []*store.Account) error {
 		var queries []ratelimit.Query
 		for _, acc := range accounts {
-			if acc == nil || containsAccountID(excludeIDs, acc.ID) || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) || !accountUsableForModel(ctx, acc) {
+			if acc == nil || slices.Contains(excludeIDs, acc.ID) || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) || !requestModel.Allows(ctx, acc) {
 				continue
 			}
 			queries = append(queries, cooldownQueries(ctx, acc, modelID)...)
@@ -118,7 +118,7 @@ func (h *Handler) openCLIAccountSession(ctx context.Context, excludeIDs []int64,
 		if acc == nil || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) {
 			return loadbalancer.ErrAccountNotEligible
 		}
-		if !accountUsableForModel(ctx, acc) || !h.routeAllowsAccount(ctx, modelID, acc.ID) {
+		if !requestModel.Allows(ctx, acc) || !h.routeAllowsAccount(ctx, modelID, acc.ID) {
 			return loadbalancer.ErrAccountNotEligible
 		}
 		// Sibling accounts can look healthy while their shared team is cooling
@@ -139,7 +139,7 @@ func (h *Handler) openCLIAccountSession(ctx context.Context, excludeIDs []int64,
 	if token == "" {
 		return nil, fmt.Errorf("grok cli account token is empty")
 	}
-	h.bindAffinity(ctx, ProviderBuild, acc.ID)
+	h.affinity.Bind(ctx, h.affinityStore(), ProviderBuild, acc.ID)
 	release, reserved := h.reserveAccount(ctx, acc)
 	if !reserved {
 		return h.openCLIAccountSession(ctx, append(excludeIDs, acc.ID), modelID)
@@ -150,19 +150,4 @@ func (h *Handler) openCLIAccountSession(ctx context.Context, excludeIDs []int64,
 		poolCandidates: nil,
 		release:        release,
 	}, nil
-}
-
-func containsAccountID(values []int64, id int64) bool {
-	return slices.Contains(values, id)
-}
-
-func accountAffinityUsable(acc *store.Account) bool {
-	if acc == nil || !acc.Enabled {
-		return false
-	}
-	status := strings.TrimSpace(acc.StatusCode)
-	if status == "" {
-		return true
-	}
-	return !acc.QuotaResetAt.IsZero() && time.Now().After(acc.QuotaResetAt)
 }

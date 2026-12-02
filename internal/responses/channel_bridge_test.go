@@ -102,9 +102,7 @@ func TestResponsesCompletionCallbackRequiresTerminalDelivery(t *testing.T) {
 		if failure != nil {
 			want = 0
 		}
-		if calls != want {
-			t.Fatalf("completion recorded before delivery: failure=%v calls=%d", failure, calls)
-		}
+		testutil.Falsef(t, calls != want, "completion recorded before delivery: failure=%v calls=%d", failure, calls)
 	}
 }
 
@@ -128,9 +126,7 @@ func TestSSEFramesDetectShortWritesAndRewriteAsOneFrame(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 }
 
 func TestResponsesChatPathMapsTheChannelPrefix(t *testing.T) {
@@ -197,8 +193,7 @@ func TestResponsesBridgeStreamNumbersEveryEvent(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/workbuddy/v1/responses",
 		strings.NewReader(`{"model":"gpt-5.6-luna","input":"say hi","stream":true}`))
-	rec := httptest.NewRecorder()
-	bridge(rec, req)
+	rec := testutil.RecordResponse(req, bridge)
 	testutil.Equal(t, rec.Code, http.StatusOK)
 
 	var numbers []int
@@ -241,8 +236,7 @@ func TestResponsesBridgeStreamsChatAsResponses(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/workbuddy/v1/responses",
 		strings.NewReader(`{"model":"gpt-5.6-luna","instructions":"be brief","input":"say hi","stream":true}`))
-	rec := httptest.NewRecorder()
-	bridge(rec, req)
+	rec := testutil.RecordResponse(req, bridge)
 
 	testutil.Equal(t, rec.Code, http.StatusOK)
 	out := rec.Body.String()
@@ -276,8 +270,7 @@ func TestResponsesBridgeNonStreamReturnsAResponseObject(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/workbuddy/v1/responses",
 		strings.NewReader(`{"model":"gpt-5.6-luna","input":"say hi"}`))
-	rec := httptest.NewRecorder()
-	bridge(rec, req)
+	rec := testutil.RecordResponse(req, bridge)
 
 	testutil.Equal(t, rec.Code, http.StatusOK)
 	var decoded map[string]any
@@ -300,8 +293,7 @@ func TestResponsesBridgeForwardsChatErrors(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/workbuddy/v1/responses",
 		strings.NewReader(`{"model":"does-not-exist","input":"hi","stream":true}`))
-	rec := httptest.NewRecorder()
-	bridge(rec, req)
+	rec := testutil.RecordResponse(req, bridge)
 
 	testutil.Equal(t, rec.Code, http.StatusBadRequest)
 	testutil.MustContain(t, rec.Body.String(), "model not found")
@@ -322,8 +314,7 @@ func TestResponsesBridgeRejectsInvalidRequests(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/workbuddy/v1/responses", strings.NewReader(body))
-			rec := httptest.NewRecorder()
-			bridge(rec, req)
+			rec := testutil.RecordResponse(req, bridge)
 			testutil.Equal(t, rec.Code, http.StatusBadRequest)
 		})
 	}
@@ -351,8 +342,7 @@ func TestResponsesChannelSubpathServesCompactAndTrailingSlash(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(`{"model":"gpt-5.6-luna","input":"summarise the thread","stream":true}`))
-			rec := httptest.NewRecorder()
-			handler(rec, req)
+			rec := testutil.RecordResponse(req, handler)
 			testutil.Equal(t, rec.Code, http.StatusOK)
 			testutil.MustContain(t, rec.Body.String(), "event: response.completed")
 		})
@@ -380,15 +370,13 @@ func TestResponsesChannelSubpathReportsUnstoredResponses(t *testing.T) {
 
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
 		req := httptest.NewRequest(method, "/cline/v1/responses/resp_123", nil)
-		rec := httptest.NewRecorder()
-		handler(rec, req)
+		rec := testutil.RecordResponse(req, handler)
 		testutil.Equal(t, rec.Code, http.StatusNotFound)
 		testutil.MustContain(t, rec.Body.String(), "response_not_found")
 	}
 
 	put := httptest.NewRequest(http.MethodPut, "/cline/v1/responses/resp_123", nil)
-	rec := httptest.NewRecorder()
-	handler(rec, put)
+	rec := testutil.RecordResponse(put, handler)
 	testutil.Equal(t, rec.Code, http.StatusMethodNotAllowed)
 	allow := rec.Header().Get("Allow")
 	testutil.Falsef(t, !strings.Contains(allow, "GET") || !strings.Contains(allow, "DELETE"), "Allow = %q, want GET and DELETE", allow)

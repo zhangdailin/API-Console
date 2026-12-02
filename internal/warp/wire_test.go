@@ -10,14 +10,14 @@ import (
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"orchids-api/internal/testutil"
 )
 
 func testSSE(t *testing.T, event *warpapi.ResponseEvent) string {
 	t.Helper()
 	raw, err := proto.Marshal(event)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return "data: " + base64.RawURLEncoding.EncodeToString(raw) + "\n\n"
 }
 func testDone() *warpapi.ResponseEvent {
@@ -35,20 +35,14 @@ func testMessages(messages ...*warpapi.Message) *warpapi.ResponseEvent {
 
 func TestRequestShape(t *testing.T) {
 	raw, err := buildRequest("model-a", preparedRequest{Query: "A real user question 好"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var r warpapi.Request
-	if proto.Unmarshal(raw, &r) != nil {
-		t.Fatal("protobuf rejected")
-	}
+	testutil.False(t, proto.Unmarshal(raw, &r) != nil, "protobuf rejected")
 	if r.GetSettings().GetModelConfig().GetBase() != "model-a" || r.GetSettings().GetModelConfig().HasCliAgent() || r.GetSettings().GetModelConfig().HasComputerUseAgent() {
 		t.Fatal("wrong model config")
 	}
 	inputs := r.GetInput().GetUserInputs().GetInputs()
-	if len(inputs) != 1 || inputs[0].GetUserQuery().GetQuery() != "A real user question 好" {
-		t.Fatal("wrong prompt")
-	}
+	testutil.False(t, len(inputs) != 1 || inputs[0].GetUserQuery().GetQuery() != "A real user question 好", "wrong prompt")
 	if r.GetMcpContext() != nil || len(r.GetTaskContext().GetTasks()) != 0 || r.GetInput().GetContext().HasCurrentTime() || r.GetMetadata().GetConversationId() != "" {
 		t.Fatal("unexpected context")
 	}
@@ -64,18 +58,14 @@ func TestRequestShape(t *testing.T) {
 		}
 	}
 	for _, list := range [][]warpapi.ToolType{s.GetSupportedTools(), s.GetSupportedCliAgentTools()} {
-		if len(list) != 1 || list[0] != warpapi.ToolType_SUGGEST_PROMPT {
-			t.Fatal("missing passive fence")
-		}
+		testutil.False(t, len(list) != 1 || list[0] != warpapi.ToolType_SUGGEST_PROMPT, "missing passive fence")
 	}
 }
 func TestStreamSnapshotsAppendAndRollback(t *testing.T) {
 	stream := testSSE(t, testMessages(testOutput("m", "O"))) + testSSE(t, testAction(warpapi.ClientAction_builder{AppendToMessageContent: warpapi.ClientAction_AppendToMessageContent_builder{Message: testOutput("m", "K")}.Build()}.Build())) + testSSE(t, testAction(warpapi.ClientAction_builder{UpdateTaskMessage: warpapi.ClientAction_UpdateTaskMessage_builder{Message: testOutput("m", "OK")}.Build()}.Build()))
 	stream += testSSE(t, testAction(warpapi.ClientAction_builder{BeginTransaction: warpapi.ClientAction_BeginTransaction_builder{}.Build()}.Build())) + testSSE(t, testMessages(testOutput("n", "discard"))) + testSSE(t, testAction(warpapi.ClientAction_builder{RollbackTransaction: warpapi.ClientAction_RollbackTransaction_builder{}.Build()}.Build())) + testSSE(t, testDone())
 	result, err := readStream(strings.NewReader(stream), "model-a")
-	if err != nil || result.Text != "OK" || !result.Complete {
-		t.Fatalf("bad stream result err=%v", err)
-	}
+	testutil.Falsef(t, err != nil || result.Text != "OK" || !result.Complete, "bad stream result err=%v", err)
 }
 func TestStreamRejectsUnsafeWithoutCompletion(t *testing.T) {
 	messages := []*warpapi.Message{
@@ -88,9 +78,7 @@ func TestStreamRejectsUnsafeWithoutCompletion(t *testing.T) {
 	for i, m := range messages {
 		stream := testSSE(t, testMessages(testOutput("m", "private partial"))) + testSSE(t, testMessages(m)) + testSSE(t, testDone())
 		r, err := readStream(strings.NewReader(stream), "model-a")
-		if err == nil || r.Complete {
-			t.Fatalf("accepted unsafe case %d", i)
-		}
+		testutil.Falsef(t, err == nil || r.Complete, "accepted unsafe case %d", i)
 	}
 	for _, stream := range []string{"", testSSE(t, testDone()), testSSE(t, testMessages(testOutput("m", "unterminated")))} {
 		if _, err := readStream(strings.NewReader(stream), "model-a"); err == nil {
@@ -101,13 +89,9 @@ func TestStreamRejectsUnsafeWithoutCompletion(t *testing.T) {
 func TestStreamBounds(t *testing.T) {
 	text := strings.Repeat("x", 128<<10)
 	result, err := readStream(strings.NewReader(testSSE(t, testMessages(testOutput("m", text)))+testSSE(t, testDone())), "model-a")
-	if err != nil || result.Text != text {
-		t.Fatal("valid answer above the former token-saving output cap was lost")
-	}
+	testutil.False(t, err != nil || result.Text != text, "valid answer above the former token-saving output cap was lost")
 	_, err = readStream(strings.NewReader(strings.Repeat(": heartbeat\n\n", streamLimit/10)), "model-a")
-	if !errors.Is(err, errStreamLimit) {
-		t.Fatal("total cap not enforced")
-	}
+	testutil.True(t, errors.Is(err, errStreamLimit), "total cap not enforced")
 }
 
 func TestStreamAllowsOpaqueServerBookkeepingWithoutText(t *testing.T) {

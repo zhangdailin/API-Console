@@ -13,6 +13,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestCredentialsRefreshFiveMinutesBeforeExpiry(t *testing.T) {
@@ -43,22 +44,14 @@ func TestAuthBackoffProgressionAndExpiryWithoutSleeping(t *testing.T) {
 		if !errors.As(err, &failure) || failure.RetryAfter() != want {
 			t.Fatalf("wrong exponential delay: %v want=%v", err, want)
 		}
-		if cachedAuthFailure(key, now.Add(want-time.Second)) == nil {
-			t.Fatal("backoff expired early")
-		}
+		testutil.False(t, cachedAuthFailure(key, now.Add(want-time.Second)) == nil, "backoff expired early")
 		now = now.Add(want)
-		if cachedAuthFailure(key, now) != nil {
-			t.Fatal("backoff did not expire")
-		}
+		testutil.False(t, cachedAuthFailure(key, now) != nil, "backoff did not expire")
 	}
 	forgetAuthFailure(key)
 	err := rememberAuthFailure(key, transientAuthFailure("proxy_unavailable", 90*time.Second), now)
-	if err.(*authFailure).RetryAfter() != 90*time.Second {
-		t.Fatal("server retry hint lost")
-	}
-	if cachedAuthFailure(key, now.Add(25*time.Hour)) != nil {
-		t.Fatal("stale failure never expired")
-	}
+	testutil.False(t, err.(*authFailure).RetryAfter() != 90*time.Second, "server retry hint lost")
+	testutil.False(t, cachedAuthFailure(key, now.Add(25*time.Hour)) != nil, "stale failure never expired")
 }
 
 func TestAuthBackoffIsSharedAcrossConcurrentFreshClients(t *testing.T) {
@@ -93,9 +86,7 @@ func TestAuthBackoffIsSharedAcrossConcurrentFreshClients(t *testing.T) {
 	if calls.Load() != 1 || owner.calls != 0 {
 		t.Fatalf("refresh storm: network=%d commits=%d", calls.Load(), owner.calls)
 	}
-	if !store.AccountAuthActive(&owner.acc) {
-		t.Fatal("temporary outage marked the account for reauthentication")
-	}
+	testutil.True(t, store.AccountAuthActive(&owner.acc), "temporary outage marked the account for reauthentication")
 }
 
 func TestAuthTerminalSuppressionResetsOnSameRefreshTokenReplacement(t *testing.T) {
@@ -121,17 +112,13 @@ func TestAuthTerminalSuppressionResetsOnSameRefreshTokenReplacement(t *testing.T
 			t.Fatalf("missing terminal failure: %v", err)
 		}
 	}
-	if calls.Load() != 1 {
-		t.Fatal("terminal failure retried the same credentials")
-	}
+	testutil.False(t, calls.Load() != 1, "terminal failure retried the same credentials")
 	// A login can replace the access token while Firebase retains its refresh token.
 	owner.acc.WarpAccessToken = "synthetic-replacement-access"
 	if token, err := makeClient().accessToken(t.Context()); err != nil || token != "synthetic-renewed" || calls.Load() != 2 {
 		t.Fatalf("replacement remained suppressed: %v", err)
 	}
-	if cachedAuthFailure(key, time.Now()) != nil {
-		t.Fatal("replacement retained stale terminal state")
-	}
+	testutil.False(t, cachedAuthFailure(key, time.Now()) != nil, "replacement retained stale terminal state")
 }
 
 func TestAuthSuccessfulRetryClearsBackoff(t *testing.T) {
@@ -182,18 +169,14 @@ func TestAuthFailureCacheIsBounded(t *testing.T) {
 	}
 	authFailures.Lock()
 	defer authFailures.Unlock()
-	if len(authFailures.entries) > authFailureCap {
-		t.Fatal("auth failure cache is unbounded")
-	}
+	testutil.False(t, len(authFailures.entries) > authFailureCap, "auth failure cache is unbounded")
 }
 
 func newAuthStateTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	mini := miniredis.RunT(t)
 	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "warp-auth:", CredentialEncryptionKey: []byte("01234567890123456789012345678901")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
@@ -204,9 +187,7 @@ func TestTerminalAuthFailurePersistsButTransientFailureDoesNot(t *testing.T) {
 			s := newAuthStateTestStore(t)
 			acc := testAccount()
 			acc.Name, acc.Weight, acc.WarpExpiresAt = "preserved", 7, time.Now().Add(-time.Hour)
-			if err := s.CreateAccount(t.Context(), acc); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 			var calls atomic.Int64
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
@@ -221,9 +202,7 @@ func TestTerminalAuthFailurePersistsButTransientFailureDoesNot(t *testing.T) {
 				t.Fatal("upstream error was ignored")
 			}
 			got, err := s.GetAccount(t.Context(), acc.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			terminal := verdict != "TEMPORARILY_UNAVAILABLE"
 			if store.AccountAuthActive(got) == terminal || got.Name != acc.Name || got.Weight != acc.Weight || !got.Enabled || got.WarpRefreshToken != acc.WarpRefreshToken {
 				t.Fatal("incorrect auth status or unrelated fields overwritten")
@@ -242,9 +221,7 @@ func TestLateTerminalVerdictCannotPoisonReplacementCredentials(t *testing.T) {
 	s := newAuthStateTestStore(t)
 	acc := testAccount()
 	acc.WarpExpiresAt = time.Now().Add(-time.Hour)
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := s.UpdateWarpCredentials(t.Context(), acc.ID, store.WarpCredentialPatch{ExpectedRefreshToken: acc.WarpRefreshToken, AccessToken: "synthetic-replacement", RefreshToken: "synthetic-new-refresh", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Error(err)

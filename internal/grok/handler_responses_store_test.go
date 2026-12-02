@@ -59,16 +59,12 @@ func TestBuildPersistsOneTurnBeforeCompletionAndReconstructsHistory(t *testing.T
 	for turn := 1; turn <= 10; turn++ {
 		id := fmt.Sprintf("resp_turn_%d", turn)
 		input, err := json.Marshal(map[string]any{"model": "grok-4.6", "stream": true, "input": fmt.Sprintf("turn-%02d", turn), "previous_response_id": previousID})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(string(input)))
 		req.Header.Set("Authorization", "Bearer local-fixture")
 		rec := &nativeCompletionWriter{ResponseRecorder: httptest.NewRecorder(), commitVisible: func() {
 			row, err := st.GetStoredResponse(t.Context(), id, owner)
-			if err != nil {
-				t.Fatalf("completion escaped before binding: %v", err)
-			}
+			testutil.Falsef(t, err != nil, "completion escaped before binding: %v", err)
 			var items []json.RawMessage
 			if err := json.Unmarshal(row.InputItems, &items); err != nil || len(items) != 1 || !row.InputItemsDelta || row.PreviousResponseID != previousID {
 				t.Fatalf("turn %d was not stored as a single linked input: %s, %v", turn, row.InputItems, err)
@@ -89,9 +85,7 @@ func TestBuildPersistsOneTurnBeforeCompletionAndReconstructsHistory(t *testing.T
 		t.Fatalf("history list: %d, %d items, %v", rec.Code, len(list.Data), err)
 	}
 	for i, item := range list.Data {
-		if !strings.Contains(string(item), fmt.Sprintf("turn-%02d", i+1)) {
-			t.Fatalf("history item %d was out of order: %s", i, item)
-		}
+		testutil.Falsef(t, !strings.Contains(string(item), fmt.Sprintf("turn-%02d", i+1)), "history item %d was out of order: %s", i, item)
 	}
 }
 
@@ -135,8 +129,7 @@ func TestBuildStoredResponseLifecycleAndOwnerIsolation(t *testing.T) {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		wrapped(rec, req)
+		rec := testutil.RecordResponse(req, wrapped)
 		return rec
 	}
 
@@ -177,8 +170,7 @@ func TestBuildPreviousResponsePinsCreatingAccount(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer owner")
 		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		wrapped(rec, req)
+		rec := testutil.RecordResponse(req, wrapped)
 		return rec
 	}
 	first := request(`{"model":"grok-4.6","input":"first","stream":false}`)
@@ -206,8 +198,7 @@ func TestResponsesCompactForcesNonStreamingNativeEndpoint(t *testing.T) {
 	configureStoredResponseTestHandler(t, h, s, upstream)
 	req := httptest.NewRequest(http.MethodPost, "/v1/responses/compact", strings.NewReader(`{"model":"grok-4.6","input":[{"type":"compaction_trigger"}],"stream":true}`))
 	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	h.HandleResponsesCompact(rec, req)
+	rec := testutil.RecordResponse(req, h.HandleResponsesCompact)
 	testutil.Falsef(t, rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "encrypted_content"), "status=%d body=%s", rec.Code, rec.Body.String())
 }
 

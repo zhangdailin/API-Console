@@ -7,6 +7,7 @@ import (
 
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func modelUsageValue(value float64) *float64 { return &value }
@@ -41,9 +42,7 @@ func TestUnionAccountUsageAggregatesRangesAndMissingCounterparts(t *testing.T) {
 		t.Fatalf("nonshared model counted other accounts: %+v", single)
 	}
 	*usage.CreditMultiplierMin = 9
-	if *first.CreditMultiplierMin != 0 {
-		t.Fatal("union metadata aliases account observation")
-	}
+	testutil.False(t, *first.CreditMultiplierMin != 0, "union metadata aliases account observation")
 }
 
 func TestUnionAccountUsageUniformUnknownAndMixedSources(t *testing.T) {
@@ -68,9 +67,7 @@ func TestUnionAccountUsageUniformUnknownAndMixedSources(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			got := aggregateAccountUsage(test.observations)
 			if test.absent {
-				if got != nil {
-					t.Fatalf("all unknown = %+v", got)
-				}
+				testutil.Falsef(t, got != nil, "all unknown = %+v", got)
 				return
 			}
 			if got == nil || got.AccountCount != test.count || got.MissingAccountCount != test.missing || got.Conflicting != test.conflicting || (got.RequestMultiplierMin == nil) != test.requestUnknown {
@@ -83,9 +80,7 @@ func TestUnionAccountUsageUniformUnknownAndMixedSources(t *testing.T) {
 			for i := range test.observations {
 				reversed[len(reversed)-1-i] = test.observations[i]
 			}
-			if !reflect.DeepEqual(got, aggregateAccountUsage(reversed)) {
-				t.Fatal("aggregate depends on account order")
-			}
+			testutil.True(t, reflect.DeepEqual(got, aggregateAccountUsage(reversed)), "aggregate depends on account order")
 		})
 	}
 }
@@ -97,9 +92,7 @@ func TestToDiscoveredUsageIsIndependent(t *testing.T) {
 		t.Fatalf("usage lost: %+v", rows)
 	}
 	*rows[0].UpstreamUsage.CreditMultiplierMin = 9
-	if *usage.CreditMultiplierMin != 0.5 {
-		t.Fatal("discovered model aliases provider observation")
-	}
+	testutil.False(t, *usage.CreditMultiplierMin != 0.5, "discovered model aliases provider observation")
 }
 
 func TestApplyModelRefreshUsageChangesAndClearsWithoutBillingEffects(t *testing.T) {
@@ -112,17 +105,13 @@ func TestApplyModelRefreshUsageChangesAndClearsWithoutBillingEffects(t *testing.
 		t.Fatal(err)
 	}
 	row, err := s.GetModelByChannelAndModelID(ctx, "Warp", "model")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if row.UpstreamUsage == nil || *row.UpstreamUsage.CreditMultiplierMin != 0 || row.BillingTier != "" || row.BillingSource != "" {
 		t.Fatalf("usage lost or changed billing: %+v", row)
 	}
 	candidate.UpstreamUsage = modelUsageObservation(2, 3, time.Now())
 	result, err := applyModelRefreshWithPrune(ctx, s, "Warp", "warp_feature_model_choice", []discoveredModel{candidate}, true)
-	if err != nil || result.Updated != 1 {
-		t.Fatalf("metadata-only update ignored: %+v %v", result, err)
-	}
+	testutil.Falsef(t, err != nil || result.Updated != 1, "metadata-only update ignored: %+v %v", result, err)
 	row, err = s.GetModelByChannelAndModelID(ctx, "Warp", "model")
 	if err != nil || row.UpstreamUsage == nil || *row.UpstreamUsage.CreditMultiplierMin != 2 {
 		t.Fatalf("metadata update lost: %+v %v", row, err)
@@ -132,7 +121,5 @@ func TestApplyModelRefreshUsageChangesAndClearsWithoutBillingEffects(t *testing.
 		t.Fatal(err)
 	}
 	row, err = s.GetModelByChannelAndModelID(ctx, "Warp", "model")
-	if err != nil || row.UpstreamUsage != nil {
-		t.Fatalf("absent latest evidence retained: %+v %v", row, err)
-	}
+	testutil.Falsef(t, err != nil || row.UpstreamUsage != nil, "absent latest evidence retained: %+v %v", row, err)
 }

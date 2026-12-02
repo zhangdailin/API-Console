@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"orchids-api/internal/config"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"strings"
 	"testing"
 	"time"
@@ -41,9 +42,7 @@ func (tr *auditOAuthTransport) RoundTrip(req *http.Request) (*http.Response, err
 func TestUpstreamReliabilityGrokRotationSurvivesRequestCancellation(t *testing.T) {
 	s := newTestGrokStore(t, "audit:")
 	acc := &store.Account{AccountType: "grok", CredentialType: "oauth", Enabled: true, OAuthAccessToken: "stale", OAuthRefreshToken: "old-refresh", OAuthExpiresAt: time.Now().Add(-time.Hour)}
-	if err := s.CreateAccount(context.Background(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(context.Background(), acc))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	tr := &auditOAuthTransport{cancel: cancel}
@@ -52,9 +51,7 @@ func TestUpstreamReliabilityGrokRotationSurvivesRequestCancellation(t *testing.T
 	token, err := o.AccessToken(ctx, acc)
 	t.Logf("first refresh returned token-present=%v err=%v", token != "", err)
 	got, err := s.GetAccount(context.Background(), acc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, nextErr := o.AccessToken(context.Background(), acc)
 	if got.OAuthRefreshToken != "rotated-refresh" {
 		t.Errorf("rotation not durable after cancellation; next request error=%v; refresh calls=%d", nextErr, tr.calls)
@@ -64,9 +61,7 @@ func TestUpstreamReliabilityGrokRotationSurvivesRequestCancellation(t *testing.T
 func TestPendingGrokRotationYieldsToReauthorization(t *testing.T) {
 	s := newTestGrokStore(t, "grok-pending:")
 	acc := &store.Account{AccountType: "grok", Enabled: true, OAuthAccessToken: "reauthorized-access", OAuthRefreshToken: "reauthorized-refresh", OAuthExpiresAt: time.Now().Add(time.Hour)}
-	if err := s.CreateAccount(context.Background(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(context.Background(), acc))
 	key := cliRotationKey{s, acc.ID}
 	cliOAuthPendingRotations.Store(key, store.GrokCredentialPatch{ExpectedRefreshToken: "old", AccessToken: "stale-pending-access", RefreshToken: "old-rotated"})
 	defer cliOAuthPendingRotations.Delete(key)

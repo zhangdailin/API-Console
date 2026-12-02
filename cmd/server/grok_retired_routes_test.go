@@ -33,8 +33,7 @@ func TestRegisterRoutes_GrokConversationSurfacesAreRetired(t *testing.T) {
 			req.RemoteAddr = "192.0.2.1:1234"
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("X-Admin-Token", cfg.AdminToken)
-			rec := httptest.NewRecorder()
-			mux.ServeHTTP(rec, req)
+			rec := testutil.RecordResponse(req, mux.ServeHTTP)
 			testutil.CheckEqual(t, rec.Code, http.StatusNotFound)
 		}
 	}
@@ -46,8 +45,7 @@ func TestRegisterRoutes_GrokConversationSurfacesAreRetired(t *testing.T) {
 		if authorized {
 			req.Header.Set("X-Admin-Token", cfg.AdminToken)
 		}
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
+		rec := testutil.RecordResponse(req, mux.ServeHTTP)
 		want := http.StatusUnauthorized
 		if authorized {
 			want = http.StatusOK
@@ -64,8 +62,7 @@ func TestRegisterRoutes_GrokConversationSurfacesAreRetired(t *testing.T) {
 	for _, path := range []string{"/api/token-cache/stats", "/api/token-cache/clear"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Header.Set("X-Admin-Token", cfg.AdminToken)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
+		rec := testutil.RecordResponse(req, mux.ServeHTTP)
 		testutil.CheckEqual(t, rec.Code, http.StatusNotFound)
 	}
 
@@ -80,16 +77,14 @@ func TestRegisterRoutes_GrokConversationSurfacesAreRetired(t *testing.T) {
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Header.Set("X-Admin-Token", cfg.AdminToken)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
+		rec := testutil.RecordResponse(req, mux.ServeHTTP)
 		testutil.CheckEqual(t, rec.Code, http.StatusNotFound)
 	}
 	for _, path := range []string{"/grok/v1/files/image/missing.jpg", "/v1/files/video/missing.mp4"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.RemoteAddr = "192.0.2.1:1234"
 		req.Header.Set("Authorization", "Bearer "+token) // test routing with a managed key
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
+		rec := testutil.RecordResponse(req, mux.ServeHTTP)
 		testutil.CheckEqual(t, rec.Code, http.StatusNotFound)
 	}
 
@@ -165,8 +160,7 @@ func TestRegisterRoutes_GrokConsoleIsRetired(t *testing.T) {
 		req.RemoteAddr = "192.0.2.1:1234"
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("X-Admin-Token", cfg.AdminToken)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
+		rec := testutil.RecordResponse(req, mux.ServeHTTP)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s returned %d, want 404", method, path, rec.Code)
 		}

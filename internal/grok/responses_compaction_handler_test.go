@@ -27,8 +27,7 @@ func TestHandleResponsesCompactSealsGatewaySummary(t *testing.T) {
 
 	body := `{"model":"grok-4.5","input":[{"type":"message","role":"user","content":"hello"}],"stream":false}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/responses/compact", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	h.HandleResponsesCompact(rec, req)
+	rec := testutil.RecordResponse(req, h.HandleResponsesCompact)
 
 	testutil.Equal(t, rec.Code, http.StatusOK)
 	got := rec.Header().Get("Content-Type")
@@ -90,8 +89,7 @@ func TestHandleResponsesExpandsGatewayCompactionHistory(t *testing.T) {
 		},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(string(body)))
-	rec := httptest.NewRecorder()
-	h.HandleResponses(rec, req)
+	rec := testutil.RecordResponse(req, h.HandleResponses)
 
 	testutil.Equal(t, rec.Code, http.StatusOK)
 	testutil.False(t, received == nil, "upstream saw no request")
@@ -127,8 +125,7 @@ func TestHandleResponsesRejectsUnreadableGatewayCompactionBlob(t *testing.T) {
 		},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(string(body)))
-	rec := httptest.NewRecorder()
-	h.HandleResponses(rec, req)
+	rec := testutil.RecordResponse(req, h.HandleResponses)
 
 	testutil.Equal(t, rec.Code, http.StatusBadRequest)
 	var payload map[string]any
@@ -164,8 +161,7 @@ func TestHandleResponsesRelaysCompactionTriggerWhenDisabled(t *testing.T) {
 		"input": []any{map[string]any{"type": "compaction_trigger"}},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(string(body)))
-	rec := httptest.NewRecorder()
-	h.HandleResponses(rec, req)
+	rec := testutil.RecordResponse(req, h.HandleResponses)
 
 	testutil.Equal(t, rec.Code, http.StatusOK)
 	testutil.False(t, received == nil, "the trigger was not relayed upstream")

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"orchids-api/internal/debug"
 	apperrors "orchids-api/internal/errors"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -58,21 +59,15 @@ func TestModelMismatchAcceptedWithoutReplayAndRedactsUnknownIDs(t *testing.T) {
 				t.Fatalf("model fallback did not complete exactly once: %v", err)
 			}
 			bundle := capture.Bundle()
-			if len(bundle.Sections) != 1 {
-				t.Fatal("unexpected raw wire capture")
-			}
+			testutil.False(t, len(bundle.Sections) != 1, "unexpected raw wire capture")
 			var d generationDiagnostic
-			if json.Unmarshal([]byte(bundle.Sections[0].Payload), &d) != nil || d.ModelMismatch == nil {
-				t.Fatal("missing model diagnostic")
-			}
+			testutil.False(t, json.Unmarshal([]byte(bundle.Sections[0].Payload), &d) != nil || d.ModelMismatch == nil, "missing model diagnostic")
 			m := d.ModelMismatch
 			digest := sha256.Sum256([]byte(tc.id))
 			if m.RequestedModel != "model-a" || m.Fallback != tc.fallback || m.ReportedModelKnown != tc.known || m.Reason != tc.reason || m.ReportedModelSHA256 != hex.EncodeToString(digest[:]) || m.ReportedModelBytes != len(tc.id) || m.EventOrdinal != 1 || m.ActionOrdinal != 1 || m.MessageOrdinal != 1 || d.Failure != nil || d.Stage != "success" || d.ParserCategory != 0 {
 				t.Fatalf("incorrect model evidence: %+v", m)
 			}
-			if tc.known && m.ReportedModel != tc.id {
-				t.Fatal("known model omitted")
-			}
+			testutil.False(t, tc.known && m.ReportedModel != tc.id, "known model omitted")
 			if !tc.known && (m.ReportedModel != "" || strings.Contains(bundle.Sections[0].Payload+logs.String(), tc.id)) {
 				t.Fatal("unknown model payload escaped redaction")
 			}

@@ -15,6 +15,7 @@ import (
 
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -22,12 +23,8 @@ func TestClientToolRoundtripResumesRedisContextAndRejectsReplay(t *testing.T) {
 	ctx := bindingAuthContext(t, 17, "synthetic-roundtrip-key")
 	s := catalogRotationStore(t)
 	account := testAccount()
-	if err := s.CreateAccount(ctx, account); err != nil {
-		t.Fatal(err)
-	}
-	if account.ID <= 0 {
-		t.Fatal("account was not assigned a persistent ID")
-	}
+	testutil.NoError(t, s.CreateAccount(ctx, account))
+	testutil.False(t, account.ID <= 0, "account was not assigned a persistent ID")
 
 	// Every root message has its own identity, including opaque bootstrap data.
 	bootstrap := bookkeepingServerCall("synthetic-bootstrap-payload")
@@ -77,9 +74,7 @@ func TestClientToolRoundtripResumesRedisContextAndRejectsReplay(t *testing.T) {
 			return
 		}
 		requests <- wire
-		if wire.GetSettings().GetModelConfig().GetBase() != "model-a" {
-			t.Error("generation changed the exact model")
-		}
+		testutil.CheckFalse(t, wire.GetSettings().GetModelConfig().GetBase() != "model-a", "generation changed the exact model")
 		inputs := wire.GetInput().GetUserInputs().GetInputs()
 		switch turn {
 		case 1:
@@ -87,9 +82,7 @@ func TestClientToolRoundtripResumesRedisContextAndRejectsReplay(t *testing.T) {
 				t.Error("initial request unexpectedly resumed history")
 			}
 		case 2:
-			if wire.GetMetadata().GetConversationId() != "conv-roundtrip" {
-				t.Error("continuation lost the conversation ID")
-			}
+			testutil.CheckFalse(t, wire.GetMetadata().GetConversationId() != "conv-roundtrip", "continuation lost the conversation ID")
 			tasks := wire.GetTaskContext().GetTasks()
 			if len(tasks) != 1 || !proto.Equal(tasks[0], expectedRoot) {
 				t.Error("continuation lost root identity, MCP call, bootstrap, metadata or server_data")
@@ -104,9 +97,7 @@ func TestClientToolRoundtripResumesRedisContextAndRejectsReplay(t *testing.T) {
 				}
 			}
 			for _, input := range inputs {
-				if input.GetUserQuery().GetQuery() != "" {
-					t.Error("continuation replayed prior user or assistant transcript as a query")
-				}
+				testutil.CheckFalse(t, input.GetUserQuery().GetQuery() != "", "continuation replayed prior user or assistant transcript as a query")
 			}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -141,14 +132,10 @@ func TestClientToolRoundtripResumesRedisContextAndRejectsReplay(t *testing.T) {
 	}
 
 	owner, ok := bindingOwner(ctx)
-	if !ok {
-		t.Fatal("missing API key ownership scope")
-	}
+	testutil.True(t, ok, "missing API key ownership scope")
 	key := s.RedisPrefix() + bindingKeyPrefix + scopedBindingID(owner, account.ID, "model-a", "call-echo")
 	raw, err := s.RedisClient().Get(ctx, key).Bytes()
-	if err != nil {
-		t.Fatalf("scoped continuation was not saved in Redis: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "scoped continuation was not saved in Redis: %v", err)
 	var binding callBinding
 	if err := json.Unmarshal(raw, &binding); err != nil {
 		t.Fatalf("invalid Redis continuation: %v", err)

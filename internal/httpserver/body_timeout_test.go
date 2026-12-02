@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"orchids-api/internal/testutil"
 )
 
 // Exercise the server's real request-body deadline, including a complete JSON
@@ -38,42 +40,28 @@ func TestJSONBodyReadTimeoutIsNotInvalidJSON(t *testing.T) {
 				server.Start()
 				defer server.Close()
 				conn, err := net.DialTimeout("tcp", server.Listener.Addr().String(), time.Second)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				defer conn.Close()
-				if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, conn.SetDeadline(time.Now().Add(3*time.Second)))
 				// Withhold the final byte just as an incomplete upload would.
 				_, err = fmt.Fprintf(conn, "POST /cline/v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(prefix)+1, prefix)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				response, err := http.ReadResponse(bufio.NewReader(conn), nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				defer response.Body.Close()
 				body, err := io.ReadAll(response.Body)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				var envelope struct {
 					Error struct {
 						Code    string `json:"code"`
 						Message string `json:"message"`
 					} `json:"error"`
 				}
-				if err := json.Unmarshal(body, &envelope); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, json.Unmarshal(body, &envelope))
 				if response.StatusCode != http.StatusRequestTimeout || envelope.Error.Code != "timeout" || envelope.Error.Message != "request body read timed out" {
 					t.Fatalf("timeout response = %d %s", response.StatusCode, body)
 				}
-				if generations.Load() != 0 {
-					t.Fatal("incomplete upload reached generation")
-				}
+				testutil.False(t, generations.Load() != 0, "incomplete upload reached generation")
 			})
 		}
 	}

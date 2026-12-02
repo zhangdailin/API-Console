@@ -56,9 +56,7 @@ func TestNativeReasoningOutputKeepsReplayAndAccounting(t *testing.T) {
 			}
 			output := w.Body.String()
 			for _, preserved := range []string{"PRIVATE_RAW", "PRIVATE_SUMMARY", "Public answer", "opaque-replay", "call-1", "tool parameter", "reasoning_tokens"} {
-				if !strings.Contains(output, preserved) {
-					t.Fatalf("lost %s", preserved)
-				}
+				testutil.Falsef(t, !strings.Contains(output, preserved), "lost %s", preserved)
 			}
 			if !strings.Contains(string(captured), "PRIVATE_RAW") || !strings.Contains(string(captured), "opaque-replay") {
 				t.Fatal("private replay capture was filtered")
@@ -83,9 +81,7 @@ func TestChatAndMessagesKeepReasoningSeparateFromAnswer(t *testing.T) {
 				raw, _ := json.Marshal(reasoningOutputResponse())
 				result = h.collectBuildChat(w, req, bytes.NewReader(raw))
 			}
-			if result.Err != nil {
-				t.Fatalf("lost internal reasoning evidence: %+v", result)
-			}
+			testutil.Falsef(t, result.Err != nil, "lost internal reasoning evidence: %+v", result)
 			var answer, thinking strings.Builder
 			checkChat := func(message map[string]any) {
 				answer.WriteString(responses.StreamString(message["content"]))
@@ -159,9 +155,7 @@ func TestChatAndMessagesKeepReasoningSeparateFromAnswer(t *testing.T) {
 func TestNativeResourceKeepsReasoning(t *testing.T) {
 	raw, _ := json.Marshal(reasoningOutputResponse())
 	response := &http.Response{Body: io.NopCloser(bytes.NewReader(raw))}
-	if err := restoreNativeResourceNamespaces(response, nil); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, restoreNativeResourceNamespaces(response, nil))
 	output, err := io.ReadAll(response.Body)
 	testutil.NoError(t, err)
 	testutil.Equal(t, string(output), string(raw))
@@ -175,8 +169,6 @@ func TestNativeReasoningOutputReportsShortWrites(t *testing.T) {
 			body, contentType = reasoningOutputStream(), "text/event-stream"
 		}
 		_, _, result := copyNativeCLIResponseAndCaptureModel(compatShortWriter{httptest.NewRecorder()}, strings.NewReader(body), contentType, "grok-4.6")
-		if !errors.Is(result.Err, io.ErrShortWrite) || result.Finish != "error" {
-			t.Fatalf("short write reported as success: %+v", result)
-		}
+		testutil.Falsef(t, !errors.Is(result.Err, io.ErrShortWrite) || result.Finish != "error", "short write reported as success: %+v", result)
 	}
 }

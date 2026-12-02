@@ -19,9 +19,7 @@ func TestNativeResponsesRelayPreservesNullError(t *testing.T) {
 		}},
 	}
 	raw, err := json.Marshal(response)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, contentType := range []string{"application/json", "text/event-stream"} {
 		t.Run(contentType, func(t *testing.T) {
 			input := string(raw)
@@ -177,16 +175,12 @@ func TestRedactResponseErrorPreservesNullErrors(t *testing.T) {
 	for _, status := range []string{"queued", "in_progress", "completed", "incomplete"} {
 		t.Run(status, func(t *testing.T) {
 			response := map[string]any{"object": "response", "status": status, "error": nil}
-			if redactResponseError(response) {
-				t.Fatal("null error changed a response")
-			}
+			testutil.False(t, redactResponseError(response), "null error changed a response")
 			if value, exists := response["error"]; !exists || value != nil {
 				t.Fatalf("error = %#v, exists = %v; want explicit null", value, exists)
 			}
 			event := map[string]any{"type": "response." + status, "response": response}
-			if redactResponseError(event) || response["error"] != nil {
-				t.Fatal("nested SSE response acquired a spurious error")
-			}
+			testutil.False(t, redactResponseError(event) || response["error"] != nil, "nested SSE response acquired a spurious error")
 		})
 	}
 }

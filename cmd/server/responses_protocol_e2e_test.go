@@ -14,6 +14,7 @@ import (
 	"orchids-api/internal/debug"
 	"orchids-api/internal/handler"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/toolname"
 	"orchids-api/internal/upstream"
 )
@@ -85,12 +86,8 @@ func TestResponsesProtocolThroughAuthenticatedRoutes(t *testing.T) {
 				t.Fatalf("compact=%d %s", compressed.Code, compressed.Body.String())
 			}
 			var result map[string]any
-			if err := json.Unmarshal(compressed.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
-			if result["object"] != "response.compaction" {
-				t.Fatalf("not compact: %v", result)
-			}
+			testutil.NoError(t, json.Unmarshal(compressed.Body.Bytes(), &result))
+			testutil.Falsef(t, result["object"] != "response.compaction", "not compact: %v", result)
 			input := append(result["output"].([]any), map[string]any{"type": "message", "role": "user", "content": "continue"})
 			body, _ := json.Marshal(map[string]any{"model": "m", "input": input})
 			// A summary made on /provider/v1 must continue on /provider as well.
@@ -105,9 +102,7 @@ func TestResponsesProtocolThroughAuthenticatedRoutes(t *testing.T) {
 			if unversioned.Code != 200 {
 				t.Fatalf("unversioned compact=%d %s", unversioned.Code, unversioned.Body.String())
 			}
-			if err := json.Unmarshal(unversioned.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal(unversioned.Body.Bytes(), &result))
 			body, _ = json.Marshal(map[string]any{"model": "m", "input": append(result["output"].([]any), map[string]any{"role": "user", "content": "continue"})})
 			// The reverse direction must retain the same compaction identity.
 			unversionedNext := call(path, string(body))

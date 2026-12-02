@@ -10,6 +10,7 @@ import (
 
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -33,9 +34,7 @@ func clientBudgetDefinitionsBytes(t *testing.T, tools []any) int {
 	total := 0
 	for _, tool := range tools {
 		encoded, err := json.Marshal(tool)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		total += len(encoded)
 	}
 	return total
@@ -82,9 +81,7 @@ func TestClientBudgetRealShapedInstructionsAndTools(t *testing.T) {
 	}
 	before, _ := json.Marshal(req)
 	prepared, err := validateRequest(req)
-	if err != nil {
-		t.Fatalf("real-shaped request rejected: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "real-shaped request rejected: %v", err)
 	instructions := strings.Join([]string{req.System[0].Text, req.System[1].Text, req.System[2].Text, trailing}, "\n")
 	if prepared.Query != "System instructions:\n"+instructions+"\n\nUser: "+user || prepared.CurrentText != user {
 		t.Fatal("instruction bytes, order, or current user text changed")
@@ -93,14 +90,10 @@ func TestClientBudgetRealShapedInstructionsAndTools(t *testing.T) {
 		t.Fatal("tool definitions were lost or truncated")
 	}
 	for i, tool := range prepared.Tools {
-		if !reflect.DeepEqual(tool.Schema, req.Tools[i].(map[string]any)["input_schema"]) {
-			t.Fatalf("schema %d was rewritten", i)
-		}
+		testutil.Falsef(t, !reflect.DeepEqual(tool.Schema, req.Tools[i].(map[string]any)["input_schema"]), "schema %d was rewritten", i)
 	}
 	after, _ := json.Marshal(req)
-	if string(before) != string(after) {
-		t.Fatal("request was mutated while ignoring cache hints")
-	}
+	testutil.False(t, string(before) != string(after), "request was mutated while ignoring cache hints")
 	if _, err := buildRequest(req.Model, prepared); err != nil {
 		t.Fatalf("accepted request cannot be encoded: %v", err)
 	}
@@ -118,9 +111,7 @@ func TestClientBudgetSystemNormalizationPreservesOrder(t *testing.T) {
 		{Role: "system", Content: prompt.MessageContent{Text: "after\n "}},
 	}
 	prepared, err := validateRequest(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	want := "System instructions:\n top \nbefore\n middle \nnext\nafter\n \n\nUser: old\n\nAssistant: answer\n\nUser: current"
 	if prepared.Query != want {
 		t.Fatalf("incorrect normalization: %q", prepared.Query)
@@ -209,14 +200,10 @@ func TestClientBudgetToolDescriptionAndSchemaBoundaries(t *testing.T) {
 			tools = append(tools, clientBudgetTool(fmt.Sprintf("schema_%d", i), clientBudgetSchema(2048), "", openAI))
 		}
 		converted, err := convertToolsWithError(tools)
-		if err != nil || len(converted) != 48 {
-			t.Fatalf("aggregate schemas truncated/rejected: %v", err)
-		}
+		testutil.Falsef(t, err != nil || len(converted) != 48, "aggregate schemas truncated/rejected: %v", err)
 		for _, tool := range converted {
 			encoded, err := json.Marshal(tool.Schema)
-			if err != nil || len(encoded) != 2048 {
-				t.Fatal("schema changed by removed cumulative budget")
-			}
+			testutil.False(t, err != nil || len(encoded) != 2048, "schema changed by removed cumulative budget")
 		}
 	}
 }
@@ -242,21 +229,15 @@ func TestClientBudgetFullToolDefinitionsMayExceedFormerLimit(t *testing.T) {
 					fn["description"] = strings.Repeat("d", n)
 					missing -= n
 				}
-				if missing != 0 || clientBudgetDefinitionsBytes(t, tools) != target {
-					t.Fatal("invalid over-former-limit fixture")
-				}
+				testutil.False(t, missing != 0 || clientBudgetDefinitionsBytes(t, tools) != target, "invalid over-former-limit fixture")
 				got, err := convertToolsWithError(tools)
-				if err != nil || len(got) != len(tools) {
-					t.Fatalf("definition total %d rejected: %v", target, err)
-				}
+				testutil.Falsef(t, err != nil || len(got) != len(tools), "definition total %d rejected: %v", target, err)
 				for i, entry := range tools {
 					fn := entry.(map[string]any)
 					if openAI {
 						fn = fn["function"].(map[string]any)
 					}
-					if got[i].Description != fn["description"] {
-						t.Fatal("tool description truncated")
-					}
+					testutil.False(t, got[i].Description != fn["description"], "tool description truncated")
 				}
 			}
 		})
@@ -265,9 +246,7 @@ func TestClientBudgetFullToolDefinitionsMayExceedFormerLimit(t *testing.T) {
 	for i := range tools {
 		tools[i] = clientBudgetTool(fmt.Sprintf("escaped_%d", i), map[string]any{}, strings.Repeat("<", 5000), false)
 	}
-	if clientBudgetDefinitionsBytes(t, tools) <= 160<<10 {
-		t.Fatal("escaping fixture does not cross former limit")
-	}
+	testutil.False(t, clientBudgetDefinitionsBytes(t, tools) <= 160<<10, "escaping fixture does not cross former limit")
 	if _, err := convertToolsWithError(tools); err != nil {
 		t.Fatalf("escaped definitions rejected by removed limit: %v", err)
 	}
@@ -283,9 +262,7 @@ func TestClientBudgetToolCountNoLongerCappedAndDuplicateErrors(t *testing.T) {
 			req := clientBudgetRequest()
 			req.Tools = tools
 			got, err := validateRequest(req)
-			if err != nil || len(got.Tools) != count {
-				t.Fatalf("count %d rejected/truncated: %v", count, err)
-			}
+			testutil.Falsef(t, err != nil || len(got.Tools) != count, "count %d rejected/truncated: %v", count, err)
 			for i, tool := range got.Tools {
 				if tool.Name != fmt.Sprintf("tool_%d", i) || tool.Description != fmt.Sprintf("description_%d", i) {
 					t.Fatal("tool order or description changed")

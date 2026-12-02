@@ -48,17 +48,13 @@ func terminalMessagesUsage(t *testing.T, body string) map[string]int {
 		testutil.NoError(t, json.Unmarshal([]byte(data), &payload), "decode Messages SSE frame: %v")
 		testutil.Equal(t, payload.Type, event)
 		if event == "message_delta" {
-			if usage != nil {
-				t.Fatal("received more than one terminal message_delta")
-			}
+			testutil.False(t, usage != nil, "received more than one terminal message_delta")
 			testutil.Equal(t, payload.Delta.StopReason, "end_turn")
 			usage = payload.Usage
 		}
 	}
 	testutil.Falsef(t, !slices.Equal(events, []string{"message_start", "message_delta", "message_stop"}), "unexpected Messages SSE event order: %v", events)
-	if usage == nil {
-		t.Fatal("terminal message_delta has no usage object")
-	}
+	testutil.False(t, usage == nil, "terminal message_delta has no usage object")
 	return usage
 }
 

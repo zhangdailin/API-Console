@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strconv"
 	"testing"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestProjectChatUsage(t *testing.T) {
@@ -65,9 +67,7 @@ func TestOpenAIMessageDeltaUsageIsFinalSnapshot(t *testing.T) {
 			for range 2 {
 				chunk, ok := project()
 				chunk = bytes.TrimPrefix(chunk, []byte("prefix"))
-				if !ok || bytes.Count(chunk, []byte(`"finish_reason"`)) != 1 {
-					t.Fatalf("missing or duplicated terminal chunk: %s", chunk)
-				}
+				testutil.Falsef(t, !ok || bytes.Count(chunk, []byte(`"finish_reason"`)) != 1, "missing or duplicated terminal chunk: %s", chunk)
 				var payload struct {
 					Usage json.RawMessage `json:"usage"`
 				}
@@ -105,11 +105,7 @@ func TestOpenAIMessageDeltaUsageDoesNotInventCounters(t *testing.T) {
 func TestOpenAIChunkNoUsageBytesUnchanged(t *testing.T) {
 	want := `{"id":"msg_1","object":"chat.completion.chunk","created":123,"model":"","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`
 	raw, ok := AppendOpenAIChunk(nil, "msg_1", 123, "message_delta", []byte(`{"delta":{"stop_reason":"end_turn"}}`))
-	if !ok || string(raw) != want {
-		t.Fatalf("no-usage fast path changed: %s", raw)
-	}
+	testutil.Falsef(t, !ok || string(raw) != want, "no-usage fast path changed: %s", raw)
 	opening, ok := AppendOpenAIChunk(nil, "msg_1", 123, "message_start", []byte(`{"message":{"model":"test","usage":{"input_tokens":999999,"output_tokens":0}}}`))
-	if !ok || bytes.Contains(opening, []byte(`"usage"`)) {
-		t.Fatalf("opening estimate exposed: %s", opening)
-	}
+	testutil.Falsef(t, !ok || bytes.Contains(opening, []byte(`"usage"`)), "opening estimate exposed: %s", opening)
 }

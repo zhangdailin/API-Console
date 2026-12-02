@@ -14,6 +14,7 @@ import (
 	"orchids-api/internal/handler"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestWarpRawControlsRejectedBeforeSelectionRefreshOrGeneration(t *testing.T) {
@@ -36,9 +37,7 @@ func TestWarpRawControlsRejectedBeforeSelectionRefreshOrGeneration(t *testing.T)
 					t.Fatalf("load planted account: count=%d err=%v", len(accounts), err)
 				}
 				accounts[0].WarpExpiresAt = time.Now().Add(-time.Hour)
-				if err := s.UpdateAccount(context.Background(), accounts[0]); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, s.UpdateAccount(context.Background(), accounts[0]))
 			}
 			var clients atomic.Int64
 			h.SetClientFactory(func(acc *store.Account, cfg *config.Config) handler.UpstreamClient {
@@ -81,9 +80,7 @@ func TestWarpRawNestedAndShapeFieldsRejectedBeforeUpstream(t *testing.T) {
 		t.Fatalf("load planted account: count=%d err=%v", len(accounts), err)
 	}
 	accounts[0].WarpExpiresAt = time.Now().Add(-time.Hour)
-	if err := s.UpdateAccount(context.Background(), accounts[0]); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.UpdateAccount(context.Background(), accounts[0]))
 	var clients atomic.Int64
 	h.SetClientFactory(func(acc *store.Account, cfg *config.Config) handler.UpstreamClient {
 		clients.Add(1)
@@ -157,9 +154,7 @@ func TestWarpRawValidTextBlocksStillReachGeneration(t *testing.T) {
 					"messages": []map[string]any{{"role": "user", "content": []map[string]string{
 						{"type": "text", "text": "Explain this isolated test."}, {"type": "text", "text": " 好"},
 					}}}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				resp := e.do(t, http.MethodPost, prefix+"/chat/completions", string(body), false)
 				out := e.readBody(t, resp)
 				if resp.StatusCode != http.StatusOK || !strings.Contains(out, warpRouteAnswer) {

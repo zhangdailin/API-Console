@@ -49,15 +49,13 @@ func TestInferenceRoutesRequireKeyRegardlessOfSourceAndLegacyConfig(t *testing.T
 					if source == "127.0.0.1:1234" {
 						req.Header.Set("Authorization", "Bearer "+cfg.AdminToken)
 					}
-					rec := httptest.NewRecorder()
-					mux.ServeHTTP(rec, req)
+					rec := testutil.RecordResponse(req, mux.ServeHTTP)
 					testutil.Falsef(t, rec.Code != http.StatusUnauthorized, "%s from %s must require a managed key: %d", prefix+suffix, source, rec.Code)
 				}
 			}
 			req := httptest.NewRequest(http.MethodGet, prefix+"/models", nil)
 			req.Header.Set("Authorization", "Bearer "+token)
-			rec := httptest.NewRecorder()
-			mux.ServeHTTP(rec, req)
+			rec := testutil.RecordResponse(req, mux.ServeHTTP)
 			testutil.Falsef(t, rec.Code != http.StatusOK, "managed key must reach %s/models: %d", prefix, rec.Code)
 		}
 	}

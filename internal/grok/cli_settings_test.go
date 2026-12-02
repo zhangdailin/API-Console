@@ -11,6 +11,7 @@ import (
 
 	"orchids-api/internal/config"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestCLISettingsPlanMatchesObservedBuildResponses(t *testing.T) {
@@ -56,12 +57,8 @@ func TestCLISettingsPlanMatchesObservedBuildResponses(t *testing.T) {
 			client.httpClient, client.oauth.httpClient = server.Client(), server.Client()
 			acc := &store.Account{AccountType: "grok", GrokProvider: ProviderBuild, Subscription: "unknown", OAuthAccessToken: jwtWithClaims(t, tc.claims), OAuthExpiresAt: time.Now().Add(time.Hour)}
 			info, err := client.FetchBilling(context.Background(), acc)
-			if (err != nil) != (tc.billingStatus != 200) {
-				t.Fatalf("billing error = %v", err)
-			}
-			if info == nil || info.SubscriptionSource != tc.wantSource {
-				t.Fatalf("metadata source = %+v", info)
-			}
+			testutil.Falsef(t, (err != nil) != (tc.billingStatus != 200), "billing error = %v", err)
+			testutil.Falsef(t, info == nil || info.SubscriptionSource != tc.wantSource, "metadata source = %+v", info)
 			ApplyCLIBillingInfo(acc, info)
 			if acc.Subscription != tc.wantPlan || (userRequests.Load() > 0) != tc.wantUserRequest {
 				t.Fatalf("plan=%q userRequests=%d", acc.Subscription, userRequests.Load())
@@ -74,9 +71,7 @@ func TestCLISettingsPlanMatchesObservedBuildResponses(t *testing.T) {
 			if tc.wantMode == "estimated_free" && (fields["quota_confidence"] != "estimated" || fields["quota_limit_known"] != false) {
 				t.Fatal("unreported quota was presented as a confirmed allowance")
 			}
-			if tc.wantMode == "weekly_percent" && fields["quota_used"] != float64(64) {
-				t.Fatal("upstream percentage was changed")
-			}
+			testutil.False(t, tc.wantMode == "weekly_percent" && fields["quota_used"] != float64(64), "upstream percentage was changed")
 		})
 	}
 }

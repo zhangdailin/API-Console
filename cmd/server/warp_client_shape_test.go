@@ -16,6 +16,7 @@ import (
 	"orchids-api/internal/handler"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -70,9 +71,7 @@ func newWarpClientShapeFixture(t *testing.T, streaming, display bool) warpClient
 			"required":   []string{"query"}, "additionalProperties": false,
 		}
 		raw, err := json.Marshal(schema)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		schema["properties"].(map[string]any)["query"].(map[string]any)["description"] = warpClientShapeText("synthetic-schema-", schemaSize-len(raw))
 		tool := map[string]any{
 			"name":         fmt.Sprintf("synthetic_tool_%02d", i),
@@ -80,15 +79,11 @@ func newWarpClientShapeFixture(t *testing.T, streaming, display bool) warpClient
 			"input_schema": schema,
 		}
 		raw, err = json.Marshal(schema)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		f.schemaBytes += len(raw)
 		f.descBytes += descSize
 		raw, err = json.Marshal(tool)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		f.toolBytes += len(raw)
 		f.tools = append(f.tools, tool)
 	}
@@ -120,9 +115,7 @@ func newWarpClientShapeFixture(t *testing.T, streaming, display bool) warpClient
 func (f warpClientShapeFixture) marshal(t *testing.T) string {
 	t.Helper()
 	raw, err := json.Marshal(f.body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return string(raw)
 }
 
@@ -176,9 +169,7 @@ func TestWarpNativeMessagesSyntheticClientShape(t *testing.T) {
 					default:
 						t.Fatal("native Messages request did not reach the isolated upstream")
 					}
-					if len(payloads) != 0 || len(stub.requests) != 0 {
-						t.Fatal("one client request produced multiple upstream payloads")
-					}
+					testutil.False(t, len(payloads) != 0 || len(stub.requests) != 0, "one client request produced multiple upstream payloads")
 				})
 			}
 		}
@@ -188,9 +179,7 @@ func TestWarpNativeMessagesSyntheticClientShape(t *testing.T) {
 func assertWarpClientShapeWire(t *testing.T, raw []byte, f warpClientShapeFixture) {
 	t.Helper()
 	var request warpapi.Request
-	if err := proto.Unmarshal(raw, &request); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, proto.Unmarshal(raw, &request))
 	model := request.GetSettings().GetModelConfig()
 	if model.GetBase() != warpRouteModel || model.HasCliAgent() || model.HasComputerUseAgent() || model.HasCoding() || model.HasPlanning() {
 		t.Fatal("advisory controls changed the exact upstream model")
@@ -213,25 +202,17 @@ func assertWarpClientShapeWire(t *testing.T, raw []byte, f warpClientShapeFixtur
 			t.Fatalf("tool %d name/description changed or truncated", i)
 		}
 		gotSchema, err := json.Marshal(tool.GetInputSchema().AsMap())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		wantSchema, err := json.Marshal(want["input_schema"])
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if string(gotSchema) != string(wantSchema) {
 			t.Fatalf("tool %d schema changed or truncated: got_bytes=%d want_bytes=%d", i, len(gotSchema), len(wantSchema))
 		}
 	}
 	wire, err := protojson.Marshal(&request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, hint := range []string{"cache_control", "cacheControl", "ephemeral", "context_management", "clear_thinking_20251015", "classifier_context", "adaptive", "omitted", "output_config", "synthetic-client-shape-user"} {
-		if strings.Contains(string(wire), hint) {
-			t.Fatalf("client-only hint %q leaked into Warp protobuf", hint)
-		}
+		testutil.Falsef(t, strings.Contains(string(wire), hint), "client-only hint %q leaked into Warp protobuf", hint)
 	}
 	settings := request.GetSettings()
 	if settings.GetCustomModelProviders() != nil || settings.GetSupportsReasoningMessage() || len(settings.GetSupportedTools()) != 1 || settings.GetSupportedTools()[0] != warpapi.ToolType_CALL_MCP_TOOL {
@@ -294,19 +275,13 @@ func TestWarpNativeMessagesClientShapeDefinitionsOverFormer160KiBCap(t *testing.
 					// each description and the aggregate schemas remain bounded.
 					tool["description"] = warpClientShapeText(fmt.Sprintf("synthetic-large-definition-%02d-", i), 6000)
 					descBytes := len(tool["description"].(string))
-					if descBytes >= 32<<10 {
-						t.Fatalf("tool %d description must remain below 32 KiB: %d", i, descBytes)
-					}
+					testutil.Falsef(t, descBytes >= 32<<10, "tool %d description must remain below 32 KiB: %d", i, descBytes)
 					f.descBytes += descBytes
 					raw, err := json.Marshal(tool["input_schema"])
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					f.schemaBytes += len(raw)
 					raw, err = json.Marshal(tool)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					f.toolBytes += len(raw)
 				}
 				if len(f.tools) != 29 || len(f.tools) > 64 || f.schemaBytes >= 64<<10 || f.toolBytes <= 160<<10 || f.toolBytes < 164060 {
@@ -334,9 +309,7 @@ func TestWarpNativeMessagesClientShapeDefinitionsOverFormer160KiBCap(t *testing.
 				default:
 					t.Fatal("large tool definitions did not reach the isolated upstream")
 				}
-				if len(stub.requests) != 0 {
-					t.Fatal("one client request produced multiple upstream payloads")
-				}
+				testutil.False(t, len(stub.requests) != 0, "one client request produced multiple upstream payloads")
 			})
 		}
 	}
@@ -385,9 +358,7 @@ func TestWarpNativeMessagesClientShapeLargeSystemPreservesSourceOrder(t *testing
 					default:
 						t.Fatal("large system instructions did not reach the isolated upstream")
 					}
-					if len(stub.requests) != 0 {
-						t.Fatal("one client request produced multiple upstream payloads")
-					}
+					testutil.False(t, len(stub.requests) != 0, "one client request produced multiple upstream payloads")
 				})
 			}
 		}
@@ -422,9 +393,7 @@ func TestWarpNativeMessagesClientShapeAboveFormerToolBudget(t *testing.T) {
 				if resp.StatusCode != http.StatusOK || !strings.Contains(out, warpRouteAnswer) {
 					t.Fatalf("large tool description rejected: %d %s", resp.StatusCode, out)
 				}
-				if strings.Contains(out, "synthetic-oversized-") {
-					t.Fatal("tool description escaped into the answer")
-				}
+				testutil.False(t, strings.Contains(out, "synthetic-oversized-"), "tool description escaped into the answer")
 				if clients.Load()-beforeClients != 1 || stub.aiCalls.Load()-beforeAI != 1 || stub.otherCalls.Load()-beforeOther != 0 {
 					t.Fatalf("large input call counts: clients=%d generation=%d other=%d", clients.Load()-beforeClients, stub.aiCalls.Load()-beforeAI, stub.otherCalls.Load()-beforeOther)
 				}

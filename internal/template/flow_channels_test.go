@@ -45,9 +45,7 @@ func TestOpsFlowRendersVisibleRegistryChannels(t *testing.T) {
 			previous := -1
 			for _, script := range scripts {
 				position := strings.Index(page, "/console"+script)
-				if position <= previous {
-					t.Fatalf("missing or incorrectly ordered script %s", script)
-				}
+				testutil.Falsef(t, position <= previous, "missing or incorrectly ordered script %s", script)
 				previous = position
 			}
 		})
@@ -118,9 +116,7 @@ func assertFlowProviders(t *testing.T, root *html.Node, providers []channel.Defi
 			t.Fatalf("channel %s does not display label %q", id, provider.Label)
 		}
 	}
-	if !reflect.DeepEqual(options, wantOptions) {
-		t.Fatalf("flow options = %v, want registry projection %v", options, wantOptions)
-	}
+	testutil.Falsef(t, !reflect.DeepEqual(options, wantOptions), "flow options = %v, want registry projection %v", options, wantOptions)
 	wantWires := []string{"chat", "responses", "messages"}
 	for _, provider := range providers {
 		wantWires = append(wantWires, string(provider.ID))
@@ -140,9 +136,7 @@ func assertFlowProviders(t *testing.T, root *html.Node, providers []channel.Defi
 					paths = append(paths, flowAttribute(path, "class"))
 				}
 			}
-			if !reflect.DeepEqual(paths, []string{"flow-band", "flow-wire-in", "flow-wire-out"}) {
-				t.Fatalf("wire %s paths = %v", wire, paths)
-			}
+			testutil.Falsef(t, !reflect.DeepEqual(paths, []string{"flow-band", "flow-wire-in", "flow-wire-out"}), "wire %s paths = %v", wire, paths)
 		case "rect":
 			bars = append(bars, wire)
 		}

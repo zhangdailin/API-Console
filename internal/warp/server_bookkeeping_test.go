@@ -8,6 +8,8 @@ import (
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"orchids-api/internal/testutil"
 )
 
 func bookkeepingServerCall(payload string) *warpapi.Message {
@@ -42,18 +44,14 @@ func TestIsServerBookkeepingRejectsMissingVariants(t *testing.T) {
 	}
 	for name, message := range cases {
 		t.Run(name, func(t *testing.T) {
-			if isServerBookkeeping(message) {
-				t.Fatal("classified missing or non-bookkeeping variant as bookkeeping")
-			}
+			testutil.False(t, isServerBookkeeping(message), "classified missing or non-bookkeeping variant as bookkeeping")
 		})
 	}
 }
 
 func TestIsServerBookkeepingEveryToolVariant(t *testing.T) {
 	oneof := (&warpapi.Message_ToolCall{}).ProtoReflect().Descriptor().Oneofs().ByName("tool")
-	if oneof == nil {
-		t.Fatal("tool oneof missing from schema")
-	}
+	testutil.False(t, oneof == nil, "tool oneof missing from schema")
 	serverVariants := 0
 	for i := 0; i < oneof.Fields().Len(); i++ {
 		field := oneof.Fields().Get(i)
@@ -70,16 +68,12 @@ func TestIsServerBookkeepingEveryToolVariant(t *testing.T) {
 			}
 		})
 	}
-	if serverVariants != 1 {
-		t.Fatal("schema did not contain exactly one server tool variant")
-	}
+	testutil.False(t, serverVariants != 1, "schema did not contain exactly one server tool variant")
 }
 
 func TestIsServerBookkeepingEveryMessageVariant(t *testing.T) {
 	oneof := (&warpapi.Message{}).ProtoReflect().Descriptor().Oneofs().ByName("message")
-	if oneof == nil {
-		t.Fatal("message oneof missing from schema")
-	}
+	testutil.False(t, oneof == nil, "message oneof missing from schema")
 	serverEvents := 0
 	for i := 0; i < oneof.Fields().Len(); i++ {
 		field := oneof.Fields().Get(i)
@@ -95,9 +89,7 @@ func TestIsServerBookkeepingEveryMessageVariant(t *testing.T) {
 			}
 		})
 	}
-	if serverEvents != 1 {
-		t.Fatal("schema did not contain exactly one server event variant")
-	}
+	testutil.False(t, serverEvents != 1, "schema did not contain exactly one server event variant")
 }
 
 func TestIsServerBookkeepingOpaquePayload(t *testing.T) {
@@ -118,15 +110,9 @@ func TestIsServerBookkeepingOpaquePayload(t *testing.T) {
 			for i, payload := range payloads {
 				message := build(payload)
 				before := proto.Clone(message)
-				if !isServerBookkeeping(message) {
-					t.Fatalf("opaque payload case %d rejected", i)
-				}
-				if !proto.Equal(message, before) {
-					t.Fatalf("opaque payload case %d mutated", i)
-				}
-				if message.GetAgentOutput() != nil || message.GetAgentReasoning() != nil {
-					t.Fatalf("opaque payload case %d produced output", i)
-				}
+				testutil.Falsef(t, !isServerBookkeeping(message), "opaque payload case %d rejected", i)
+				testutil.Falsef(t, !proto.Equal(message, before), "opaque payload case %d mutated", i)
+				testutil.Falsef(t, message.GetAgentOutput() != nil || message.GetAgentReasoning() != nil, "opaque payload case %d produced output", i)
 			}
 		})
 	}
@@ -135,9 +121,7 @@ func TestIsServerBookkeepingOpaquePayload(t *testing.T) {
 		warpapi.Message_builder{ToolCall: warpapi.Message_ToolCall_builder{Server: warpapi.Message_ToolCall_Server_builder{}.Build()}.Build()}.Build(),
 		warpapi.Message_builder{ServerEvent: warpapi.Message_ServerEvent_builder{}.Build()}.Build(),
 	} {
-		if !isServerBookkeeping(message) {
-			t.Fatal("absent optional payload rejected")
-		}
+		testutil.True(t, isServerBookkeeping(message), "absent optional payload rejected")
 	}
 }
 
@@ -185,16 +169,10 @@ func TestIsServerBookkeepingRejectsUnknownFields(t *testing.T) {
 			// Field 1000, varint 1, is not part of any reviewed schema here.
 			tc.target(message).SetUnknown([]byte{0xc0, 0x3e, 0x01})
 			before, err := proto.Marshal(message)
-			if err != nil {
-				t.Fatal("could not encode unknown-field fixture")
-			}
-			if isServerBookkeeping(message) {
-				t.Fatal("accepted unknown schema fields")
-			}
+			testutil.False(t, err != nil, "could not encode unknown-field fixture")
+			testutil.False(t, isServerBookkeeping(message), "accepted unknown schema fields")
 			after, err := proto.Marshal(message)
-			if err != nil || !bytes.Equal(before, after) {
-				t.Fatal("unknown-field fixture mutated")
-			}
+			testutil.False(t, err != nil || !bytes.Equal(before, after), "unknown-field fixture mutated")
 		})
 	}
 }

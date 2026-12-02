@@ -143,18 +143,14 @@ func TestInputHistoryReadsDeltasOnceAndStopsAtLegacySnapshot(t *testing.T) {
 			ResponseID: id, OwnerHash: owner, Provider: "build", AccountID: 7,
 			InputItems: InputItemsJSON(text), InputItemsDelta: delta, PreviousResponseID: parent,
 		}, time.Hour)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 	}
 	save("other-owner", "", "other", "foreign", false)
 	save("legacy", "other-owner", "owner", "legacy-anchor", false)
 	save("first", "legacy", "owner", "first-turn", true)
 	save("second", "first", "owner", "second-turn", true)
 	first, err := st.GetStoredResponse(t.Context(), "second", "owner")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	items, more, err := storedInputHistory(t.Context(), st, first)
 	if err != nil || more || len(items) != 3 {
 		t.Fatalf("history: %d, more=%v, %v", len(items), more, err)

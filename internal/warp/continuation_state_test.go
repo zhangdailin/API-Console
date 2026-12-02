@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+	"orchids-api/internal/testutil"
 )
 
 func continuationText(id, text string) *warpapi.Message {
@@ -30,21 +31,15 @@ func continuationCreate(messages ...*warpapi.Message) *warpapi.ClientAction {
 func continuationRoot(t *testing.T, a *continuationAccumulator) *warpapi.Task {
 	t.Helper()
 	raw, err := a.snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	root, err := decodeContinuationState(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return root
 }
 
 func continuationApply(t *testing.T, a *continuationAccumulator, action *warpapi.ClientAction) {
 	t.Helper()
-	if err := a.apply(action); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.apply(action))
 }
 
 func TestContinuationAccumulatorRealSequence(t *testing.T) {
@@ -64,9 +59,7 @@ func TestContinuationAccumulatorRealSequence(t *testing.T) {
 		t.Fatal("official continuation state was not faithfully reconstructed")
 	}
 	raw, err := a.snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	resumed := newContinuationAccumulator(raw)
 	continuationApply(t, resumed, warpapi.ClientAction_builder{UpdateTaskMessage: warpapi.ClientAction_UpdateTaskMessage_builder{TaskId: proto.String("root"), Message: continuationText("out", "replacement"), Mask: &fieldmaskpb.FieldMask{Paths: []string{"agent_output.text"}}}.Build()}.Build())
 	if continuationRoot(t, resumed).GetMessages()[0].GetAgentOutput().GetText() != "replacement" || continuationRoot(t, a).GetMessages()[0].GetAgentOutput().GetText() != "first second" {
@@ -84,15 +77,11 @@ func TestContinuationTransactionsAndMasks(t *testing.T) {
 	}
 	continuationApply(t, a, warpapi.ClientAction_builder{UpdateTaskMessage: warpapi.ClientAction_UpdateTaskMessage_builder{TaskId: proto.String("root"), Message: continuationText("out", "during"), Mask: &fieldmaskpb.FieldMask{Paths: []string{"agent_output.text"}}}.Build()}.Build())
 	continuationApply(t, a, warpapi.ClientAction_builder{RollbackTransaction: warpapi.ClientAction_RollbackTransaction_builder{}.Build()}.Build())
-	if continuationRoot(t, a).GetMessages()[0].GetAgentOutput().GetText() != "before" {
-		t.Fatal("rollback did not restore full snapshot")
-	}
+	testutil.False(t, continuationRoot(t, a).GetMessages()[0].GetAgentOutput().GetText() != "before", "rollback did not restore full snapshot")
 	continuationApply(t, a, begin)
 	continuationApply(t, a, warpapi.ClientAction_builder{AppendToMessageContent: warpapi.ClientAction_AppendToMessageContent_builder{TaskId: proto.String("root"), Message: continuationText("out", " committed"), Mask: &fieldmaskpb.FieldMask{Paths: []string{"agent_output.text"}}}.Build()}.Build())
 	continuationApply(t, a, warpapi.ClientAction_builder{CommitTransaction: warpapi.ClientAction_CommitTransaction_builder{}.Build()}.Build())
-	if continuationRoot(t, a).GetMessages()[0].GetAgentOutput().GetText() != "before committed" {
-		t.Fatal("commit lost appended content")
-	}
+	testutil.False(t, continuationRoot(t, a).GetMessages()[0].GetAgentOutput().GetText() != "before committed", "commit lost appended content")
 }
 
 func TestContinuationRejectsInvalidAndOversizedState(t *testing.T) {
@@ -123,9 +112,7 @@ func TestContinuationRejectsInvalidAndOversizedState(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a := newContinuationAccumulator(nil)
 			continuationApply(t, a, continuationCreate(continuationText("out", "before")))
-			if run(a) == nil {
-				t.Fatal("invalid action accepted")
-			}
+			testutil.False(t, run(a) == nil, "invalid action accepted")
 			if _, err := a.snapshot(); err == nil {
 				t.Fatal("invalid state exported")
 			}
@@ -147,9 +134,7 @@ func bindingAuthContext(t *testing.T, id int64, key string) context.Context {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Authorization", "Bearer "+key)
 	handler(httptest.NewRecorder(), r)
-	if ctx == nil {
-		t.Fatal("test authentication failed")
-	}
+	testutil.False(t, ctx == nil, "test authentication failed")
 	return ctx
 }
 
@@ -181,9 +166,7 @@ func TestScopedBindingsIsolationAndPersistedValidation(t *testing.T) {
 	if b.saveScoped(context.Background(), 7, "model-a", "unowned-call", input) || len(backend.values) != 0 {
 		t.Fatal("unauthenticated binding was persisted")
 	}
-	if !b.saveScoped(ctx, 7, "model-a", "same-call", input) {
-		t.Fatal("scoped save failed")
-	}
+	testutil.True(t, b.saveScoped(ctx, 7, "model-a", "same-call", input), "scoped save failed")
 	for name, lookup := range map[string]func() bool{
 		"other principal": func() bool { _, ok := b.lookupScoped(other, 7, "model-a", []string{"same-call"}); return ok },
 		"rotated key":     func() bool { _, ok := b.lookupScoped(rotated, 7, "model-a", []string{"same-call"}); return ok },
@@ -194,15 +177,11 @@ func TestScopedBindingsIsolationAndPersistedValidation(t *testing.T) {
 			return ok
 		},
 	} {
-		if lookup() {
-			t.Fatalf("binding escaped %s scope", name)
-		}
+		testutil.Falsef(t, lookup(), "binding escaped %s scope", name)
 	}
 	input.RootTaskContext[0] ^= 0xff
 	found, ok := b.lookupScoped(ctx, 7, "model-a", []string{"same-call"})
-	if !ok {
-		t.Fatal("input mutation changed cached binding")
-	}
+	testutil.True(t, ok, "input mutation changed cached binding")
 	found.RootTaskContext[0] ^= 0xff
 	if _, ok := b.lookupScoped(ctx, 7, "model-a", []string{"same-call"}); !ok {
 		t.Fatal("output mutation changed cached binding")
@@ -217,9 +196,7 @@ func TestScopedBindingsIsolationAndPersistedValidation(t *testing.T) {
 			t.Fatal("persisted key or TTL violated contract")
 		}
 		var record callBinding
-		if json.Unmarshal(value, &record) != nil {
-			t.Fatal("invalid record")
-		}
+		testutil.False(t, json.Unmarshal(value, &record) != nil, "invalid record")
 		record.OwnerScope = "foreign"
 		backend.values[key], _ = json.Marshal(record)
 	}
@@ -229,9 +206,7 @@ func TestScopedBindingsIsolationAndPersistedValidation(t *testing.T) {
 	if b.saveScoped(context.Background(), 7, "model-a", "x", callBinding{ConversationID: "c"}) {
 		t.Fatal("keyless production binding accepted")
 	}
-	if b.saveScoped(ctx, 7, "model-a", "x", callBinding{ConversationID: "c", ToolRounds: -1}) {
-		t.Fatal("negative tool rounds accepted")
-	}
+	testutil.False(t, b.saveScoped(ctx, 7, "model-a", "x", callBinding{ConversationID: "c", ToolRounds: -1}), "negative tool rounds accepted")
 	if b.saveScoped(ctx, 7, "model-a", "x", callBinding{ConversationID: "c", RootTaskContext: bytes.Repeat([]byte("x"), continuationStateLimit+1)}) {
 		t.Fatal("oversized binding accepted")
 	}
@@ -256,9 +231,7 @@ func TestContinuationRejectsNonRootAndMultipleInitialTasks(t *testing.T) {
 	child := warpapi.Task_builder{Id: proto.String("child"), Dependencies: warpapi.Task_Dependencies_builder{ParentTaskId: proto.String("root")}.Build()}.Build()
 	for _, tasks := range [][]*warpapi.Task{{}, {root, child}, {child}} {
 		raw, err := proto.Marshal(warpapi.Request_TaskContext_builder{Tasks: tasks}.Build())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if _, err := decodeContinuationState(raw); err == nil {
 			t.Fatal("invalid task hierarchy accepted")
 		}
@@ -318,9 +291,7 @@ func TestContinuationOfficialMaskPresenceAndUpsert(t *testing.T) {
 			// Absent masks skip even a missing message and never create a new ID.
 			continuationApply(t, a, continuationUpdate(nil, nil, appendOnly))
 			continuationApply(t, a, continuationUpdate(continuationText("new", "ignored"), nil, appendOnly))
-			if len(continuationRoot(t, a).GetMessages()) != 1 {
-				t.Fatal("absent mask inserted a message")
-			}
+			testutil.False(t, len(continuationRoot(t, a).GetMessages()) != 1, "absent mask inserted a message")
 		})
 	}
 	for _, mask := range []*fieldmaskpb.FieldMask{{}, {Paths: []string{"agent_output.text"}}, {Paths: []string{"future.field"}}} {
@@ -329,9 +300,7 @@ func TestContinuationOfficialMaskPresenceAndUpsert(t *testing.T) {
 		message := continuationText("new", "full supplied message")
 		message.SetServerMessageData("unselected but preserved")
 		continuationApply(t, a, continuationUpdate(message, mask, false))
-		if !proto.Equal(continuationRoot(t, a).GetMessages()[0], message) {
-			t.Fatal("upsert did not insert the full supplied message")
-		}
+		testutil.True(t, proto.Equal(continuationRoot(t, a).GetMessages()[0], message), "upsert did not insert the full supplied message")
 		message.GetAgentOutput().SetText("mutated")
 		if continuationRoot(t, a).GetMessages()[0].GetAgentOutput().GetText() != "full supplied message" {
 			t.Fatal("upsert retained an input alias")
@@ -345,9 +314,7 @@ func TestContinuationUnknownMasksDefaultsAndOrderedDuplicates(t *testing.T) {
 	before := proto.Clone(a.root)
 	// Unknown nested fields must not materialize a parent or switch a oneof.
 	continuationApply(t, a, continuationUpdate(continuationText("out", "ignored"), &fieldmaskpb.FieldMask{Paths: []string{"future.field", "tool_call.server.future"}}, false))
-	if !proto.Equal(before, a.root) {
-		t.Fatal("unknown path mutated state")
-	}
+	testutil.True(t, proto.Equal(before, a.root), "unknown path mutated state")
 	mask := &fieldmaskpb.FieldMask{Paths: []string{"agent_output.text", "future.field", "agent_output.text"}}
 	continuationApply(t, a, continuationUpdate(continuationText("out", "b"), mask, true))
 	if got := continuationRoot(t, a).GetMessages()[0].GetAgentOutput().GetText(); got != "abb" || len(mask.Paths) != 3 {
@@ -403,9 +370,7 @@ func TestContinuationRejectsUnsafeMasksAndUnknownUpserts(t *testing.T) {
 		message.SetTaskId("foreign")
 		action := continuationUpdate(message, &fieldmaskpb.FieldMask{}, false)
 		requireContinuationError(t, a.apply(action), "invalid_task", int(action.WhichAction()))
-		if len(a.root.GetMessages()) != 0 {
-			t.Fatal("foreign upsert was accepted")
-		}
+		testutil.False(t, len(a.root.GetMessages()) != 0, "foreign upsert was accepted")
 	})
 	for _, unknown := range []string{"outer", "nested"} {
 		t.Run(unknown, func(t *testing.T) {
@@ -460,22 +425,16 @@ func TestContinuationRepeatedMessageMasksPairwise(t *testing.T) {
 		before := proto.Clone(a.root)
 		action := continuationUpdate(continuationReceivedMessage("z"), &fieldmaskpb.FieldMask{Paths: []string{path}}, appendOnly)
 		requireContinuationError(t, a.apply(action), "invalid_mask", int(action.WhichAction()))
-		if !proto.Equal(before, a.root) {
-			t.Fatal("mismatched array mask partially applied")
-		}
+		testutil.True(t, proto.Equal(before, a.root), "mismatched array mask partially applied")
 	}
 }
 
 func TestContinuationSizeLimitsAndLatchedErrors(t *testing.T) {
-	if continuationStateLimit != 2<<20 {
-		t.Fatal("continuation state limit must be 2 MiB")
-	}
+	testutil.False(t, continuationStateLimit != 2<<20, "continuation state limit must be 2 MiB")
 	a := newContinuationAccumulator(nil)
 	continuationApply(t, a, continuationCreate(continuationText("out", strings.Repeat("x", 200<<10))))
 	raw, err := a.snapshot()
-	if err != nil || len(raw) <= 128<<10 {
-		t.Fatalf("200 KiB state rejected: %v", err)
-	}
+	testutil.Falsef(t, err != nil || len(raw) <= 128<<10, "200 KiB state rejected: %v", err)
 	if _, err := decodeContinuationState(raw); err != nil {
 		t.Fatal(err)
 	}
@@ -499,22 +458,16 @@ func TestContinuationSizeLimitsAndLatchedErrors(t *testing.T) {
 	action := continuationUpdate(continuationText("out", strings.Repeat("z", 1<<20)), &fieldmaskpb.FieldMask{Paths: []string{"agent_output.text"}}, true)
 	first := a.apply(action)
 	stateErr := requireContinuationError(t, first, "state_size", int(action.WhichAction()))
-	if stateErr.MeasuredBytes <= continuationStateLimit {
-		t.Fatal("state size error omitted the measured bound")
-	}
+	testutil.False(t, stateErr.MeasuredBytes <= continuationStateLimit, "state size error omitted the measured bound")
 	rollback := warpapi.ClientAction_builder{RollbackTransaction: warpapi.ClientAction_RollbackTransaction_builder{}.Build()}.Build()
-	if a.apply(rollback) != first {
-		t.Fatal("later action cleared or replaced the first error")
-	}
+	testutil.False(t, a.apply(rollback) != first, "later action cleared or replaced the first error")
 	if _, err := a.snapshot(); err != first {
 		t.Fatal("snapshot did not retain the first error")
 	}
 	a = newContinuationAccumulator(nil)
 	oversized := continuationCreate(continuationText("out", strings.Repeat("x", continuationStateLimit)))
 	sizeErr := requireContinuationError(t, a.apply(oversized), "action_size", int(oversized.WhichAction()))
-	if sizeErr.MeasuredBytes != proto.Size(oversized) {
-		t.Fatal("action error reported an incorrect size")
-	}
+	testutil.False(t, sizeErr.MeasuredBytes != proto.Size(oversized), "action error reported an incorrect size")
 	_, err = decodeContinuationState(bytes.Repeat([]byte("x"), continuationStateLimit+1))
 	requireContinuationError(t, err, "state_size", 0)
 }
@@ -544,9 +497,7 @@ func TestContinuationErrorReasonsAndContentFreeLabels(t *testing.T) {
 	requireContinuationError(t, err, "missing_root", 0)
 	err = continuationError("untrusted-private-content", 0, 0)
 	requireContinuationError(t, err, "invalid_action", 0)
-	if strings.Contains(err.Error(), "untrusted-private-content") {
-		t.Fatal("dynamic reason reached error output")
-	}
+	testutil.False(t, strings.Contains(err.Error(), "untrusted-private-content"), "dynamic reason reached error output")
 }
 
 func TestContinuationTransactionFailureCannotBeRolledBackToSuccess(t *testing.T) {
@@ -571,9 +522,7 @@ func TestScopedBindingsRequireIdenticalSnapshotsForParallelResults(t *testing.T)
 		a := newContinuationAccumulator(nil)
 		continuationApply(t, a, continuationCreate(continuationText("out", text)))
 		raw, err := a.snapshot()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		return callBinding{ConversationID: "same-dialog", RootTaskContext: raw}
 	}
 	same := binding("same history")

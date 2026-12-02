@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -12,13 +13,9 @@ func TestProtocolControlsInWireBody(t *testing.T) {
 	zero, limit, parallel := 0.0, 17, false
 	req := upstream.UpstreamRequest{Model: "m", MaxTokens: &limit, Temperature: &zero, ParallelToolCalls: &parallel, PromptCacheKey: "cache", ResponseText: map[string]any{"format": map[string]any{"type": "json_schema", "name": "answer", "schema": map[string]any{"type": "object"}, "strict": true}}}
 	raw, err := (&Client{}).buildBody(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var body map[string]any
-	if err := json.Unmarshal(raw, &body); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(raw, &body))
 	schema := body["response_format"].(map[string]any)["json_schema"].(map[string]any)
 	if schema["name"] != "answer" || schema["strict"] != true || body["max_tokens"] != float64(17) || body["temperature"] != float64(0) {
 		t.Fatalf("controls lost: %s", raw)
@@ -36,13 +33,9 @@ func TestProtocolControlsInWireBody(t *testing.T) {
 
 func TestMissingObservedOutputLimitIsOmitted(t *testing.T) {
 	raw, err := (&Client{}).buildBody(upstream.UpstreamRequest{Model: "m"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var body map[string]any
-	if err := json.Unmarshal(raw, &body); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(raw, &body))
 	if _, exists := body["max_tokens"]; exists {
 		t.Fatalf("unobserved limit was invented: %s", raw)
 	}
@@ -54,16 +47,10 @@ func TestObservedOutputBudgetPreservesExplicitLimit(t *testing.T) {
 	for _, want := range []int{0, 64} {
 		limit := want
 		raw, err := c.buildBody(upstream.UpstreamRequest{Model: "deepseek-v4.1-flash", MaxTokens: &limit})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		var body map[string]any
-		if err := json.Unmarshal(raw, &body); err != nil {
-			t.Fatal(err)
-		}
-		if body["max_tokens"] != float64(want) {
-			t.Fatalf("explicit budget changed: %s", raw)
-		}
+		testutil.NoError(t, json.Unmarshal(raw, &body))
+		testutil.Falsef(t, body["max_tokens"] != float64(want), "explicit budget changed: %s", raw)
 	}
 }
 
@@ -85,13 +72,9 @@ func TestDefaultOutputBudgetUsesSelectedAccountCatalog(t *testing.T) {
 			c := NewFromAccount(&store.Account{WorkBuddyModelIDs: tt.rows}, nil)
 			defer c.Close()
 			raw, err := c.buildBody(upstream.UpstreamRequest{Model: tt.model})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var body map[string]any
-			if err := json.Unmarshal(raw, &body); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal(raw, &body))
 			if tt.want == 0 {
 				if _, exists := body["max_tokens"]; exists {
 					t.Fatalf("unobserved limit was invented: %s", raw)
@@ -115,15 +98,11 @@ func TestConcurrentRequestsUseTheirOwnModelBudget(t *testing.T) {
 		t.Run(model, func(t *testing.T) {
 			t.Parallel()
 			raw, err := c.buildBody(upstream.UpstreamRequest{Model: model})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var body struct {
 				MaxTokens int `json:"max_tokens"`
 			}
-			if err := json.Unmarshal(raw, &body); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal(raw, &body))
 			if body.MaxTokens != want {
 				t.Fatalf("default budget for %s = %d, want %d", model, body.MaxTokens, want)
 			}

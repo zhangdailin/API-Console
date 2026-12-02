@@ -17,14 +17,13 @@ import (
 	"orchids-api/internal/loadbalancer"
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestMediaUploadAndImportKeepRouteContracts(t *testing.T) {
 	useTempMediaCache(t)
 	st, err := store.New(store.Options{RedisAddr: miniredis.RunT(t).Addr()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	h := &Handler{lb: loadbalancer.NewWithCacheTTL(st, time.Second)}
 
@@ -33,9 +32,7 @@ func TestMediaUploadAndImportKeepRouteContracts(t *testing.T) {
 	png := []byte("\x89PNG\r\n\x1a\n")
 	previous := adminMediaInputFetcher
 	adminMediaInputFetcher = func(_ context.Context, url string) ([]byte, string, error) {
-		if url != "https://example.com/test.png" {
-			t.Fatalf("unexpected fetch: %s", url)
-		}
+		testutil.Falsef(t, url != "https://example.com/test.png", "unexpected fetch: %s", url)
 		return png, "image/png", nil
 	}
 	t.Cleanup(func() { adminMediaInputFetcher = previous })
@@ -57,15 +54,11 @@ func TestMediaUploadAndImportKeepRouteContracts(t *testing.T) {
 				var body bytes.Buffer
 				form := multipart.NewWriter(&body)
 				part, err := form.CreateFormFile("file", "test.png")
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				if _, err := part.Write(png); err != nil {
 					t.Fatal(err)
 				}
-				if err := form.Close(); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, form.Close())
 				r = httptest.NewRequest(http.MethodPost, "/", &body)
 				r.Header.Set("Content-Type", form.FormDataContentType())
 			}
@@ -77,9 +70,7 @@ func TestMediaUploadAndImportKeepRouteContracts(t *testing.T) {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 			}
 			var result map[string]any
-			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
 			idKey, expiryKey, owner, wrongOwner := "file_id", "expires_at", clientOwner, mediaInputAdminOwner
 			if tc.admin {
 				result, _ = result["data"].(map[string]any)
@@ -88,9 +79,7 @@ func TestMediaUploadAndImportKeepRouteContracts(t *testing.T) {
 			id, _ := result[idKey].(string)
 			expiresAt, _ := result[expiryKey].(string)
 			at, err := time.Parse(time.RFC3339, expiresAt)
-			if err != nil || time.Until(at) < mediaInputTTL-time.Minute {
-				t.Fatalf("invalid expiry %q: %v", expiresAt, err)
-			}
+			testutil.Falsef(t, err != nil || time.Until(at) < mediaInputTTL-time.Minute, "invalid expiry %q: %v", expiresAt, err)
 			input, err := st.GetStoredMediaInput(t.Context(), id, owner)
 			if err != nil || input.MIMEType != "image/png" || input.SizeBytes != int64(len(png)) {
 				t.Fatalf("invalid stored input: %v, %v", input, err)
@@ -100,9 +89,7 @@ func TestMediaUploadAndImportKeepRouteContracts(t *testing.T) {
 			}
 		})
 	}
-	if mediaInputReservedBytes != reservedBefore {
-		t.Fatal("persisted media must not also count as an in-flight reservation")
-	}
+	testutil.False(t, mediaInputReservedBytes != reservedBefore, "persisted media must not also count as an in-flight reservation")
 
 	for _, tc := range []struct {
 		code   string

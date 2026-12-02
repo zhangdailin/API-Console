@@ -8,6 +8,8 @@ import (
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"orchids-api/internal/testutil"
 )
 
 func officialServerCall(id, callID, payload string) *warpapi.Message {
@@ -44,9 +46,7 @@ func TestServerResultOpaqueRoundtripWithLaterMCP(t *testing.T) {
 	}
 	prepared := preparedRequest{Query: "continue", RootTaskContext: result.RootTaskContext}
 	requestBytes, err := buildRequest("model-a", prepared)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	request := &warpapi.Request{}
 	if proto.Unmarshal(requestBytes, request) != nil || !proto.Equal(request.GetTaskContext().GetTasks()[0], root) {
 		t.Fatal("continuation did not roundtrip original official task state")
@@ -95,9 +95,7 @@ func TestServerResultCannotRepairInvalidTaskState(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			events = append(events, integrityTaskMessages(officialServerResult("result", "call", "opaque")), integrityTaskMessages(continuationText("answer", "OK")), testDone())
 			result, err := readStream(strings.NewReader(integrityStream(t, events...)), "model-a")
-			if err == nil || result.Complete || result.Text != "" {
-				t.Fatal("ServerResult permitted invalid original task state")
-			}
+			testutil.False(t, err == nil || result.Complete || result.Text != "", "ServerResult permitted invalid original task state")
 		})
 	}
 }
@@ -108,9 +106,7 @@ func TestServerResultPayloadByteLimit(t *testing.T) {
 			integrityTaskMessages(officialServerResult("result", "call", strings.Repeat("x", size))), integrityTaskMessages(continuationText("answer", "OK")), testDone())
 		result, err := readStream(strings.NewReader(stream), "model-a")
 		if size <= serverBookkeepingPayloadLimit {
-			if err != nil || result.Text != "OK" || result.ToolRequested {
-				t.Fatalf("bounded result rejected: size=%d err=%v", size, err)
-			}
+			testutil.Falsef(t, err != nil || result.Text != "OK" || result.ToolRequested, "bounded result rejected: size=%d err=%v", size, err)
 		} else if !errors.Is(err, errStreamLimit) || result.Rejection == nil || result.Rejection.Reason != "server_oversize" || result.Rejection.PayloadBytes != size || result.Rejection.Correlation != "paired_server" {
 			t.Fatal("oversized result accepted or missing size diagnostic")
 		}
@@ -157,9 +153,7 @@ func TestServerResultRejectsUnknownSchemaAtEveryLevel(t *testing.T) {
 			target.SetUnknown([]byte{0xc0, 0x3e, 0x01})
 			stream := integrityStream(t, compatRootTask("root", officialServerCall("call", "call", "")), integrityTaskMessages(message), testDone())
 			result, err := readStream(strings.NewReader(stream), "model-a")
-			if !errors.Is(err, errStreamStream) || result.Complete {
-				t.Fatal("unknown ServerResult schema accepted")
-			}
+			testutil.False(t, !errors.Is(err, errStreamStream) || result.Complete, "unknown ServerResult schema accepted")
 		})
 	}
 }
@@ -174,9 +168,7 @@ func TestServerResultTransactionsRestorePairingAndOriginalState(t *testing.T) {
 		integrityTaskMessages(officialServerCall("discard-call", "discarded", "discard call")), rollback}
 	stream := integrityStream(t, append(base, integrityTaskMessages(integrityMCP(t, "client", "mcp", "lookup", nil, nil)), testDone())...)
 	result, err := readStream(strings.NewReader(stream), "model-a")
-	if err != nil || result.ServerBookkeeping != 2 {
-		t.Fatalf("rollback rejected or bookkeeping not restored: %v", err)
-	}
+	testutil.Falsef(t, err != nil || result.ServerBookkeeping != 2, "rollback rejected or bookkeeping not restored: %v", err)
 	root, err := decodeContinuationState(result.RootTaskContext)
 	if err != nil || len(root.GetMessages()) != 3 || !proto.Equal(root.GetMessages()[0], call) || !proto.Equal(root.GetMessages()[1], kept) {
 		t.Fatal("rollback failed to restore opaque task state")
@@ -203,9 +195,7 @@ func TestServerResultCommittedPairingAndMaskedServerCall(t *testing.T) {
 		integrityTaskMessages(officialServerResult("result", "paired", "opaque")),
 		integrityTaskMessages(integrityMCP(t, "client", "mcp", "lookup", nil, nil)), testDone())
 	parsed, err := readStream(strings.NewReader(stream), "model-a")
-	if err != nil || parsed.ToolRequested || len(parsed.ToolCalls) != 1 {
-		t.Fatalf("committed masked Server call not paired: %v", err)
-	}
+	testutil.Falsef(t, err != nil || parsed.ToolRequested || len(parsed.ToolCalls) != 1, "committed masked Server call not paired: %v", err)
 	root, err := decodeContinuationState(parsed.RootTaskContext)
 	if err != nil || root.GetMessages()[0].GetToolCall().GetToolCallId() != "paired" || root.GetMessages()[0].GetToolCall().GetServer().GetPayload() != "after" {
 		t.Fatal("masked Server call lost original identity or payload update")
@@ -230,9 +220,7 @@ func TestServerResultMaskedUpdatesValidateEffectiveMessage(t *testing.T) {
 	stream := integrityStream(t, compatRootTask("root", call, result), serverResultUpdate(delta, "tool_call_result.server.serialized_result"),
 		integrityTaskMessages(integrityMCP(t, "client", "mcp", "lookup", nil, nil)), testDone())
 	parsed, err := readStream(strings.NewReader(stream), "model-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	root, err := decodeContinuationState(parsed.RootTaskContext)
 	if err != nil || root.GetMessages()[1].GetToolCallResult().GetToolCallId() != "call" || root.GetMessages()[1].GetToolCallResult().GetServer().GetSerializedResult() != "after" {
 		t.Fatal("masked result lost original identity or payload update")
@@ -241,9 +229,7 @@ func TestServerResultMaskedUpdatesValidateEffectiveMessage(t *testing.T) {
 		stream = integrityStream(t, compatRootTask("root", call, result), serverResultUpdate(delta, path), integrityTaskMessages(continuationText("answer", "OK")), testDone())
 		got, err := readStream(strings.NewReader(stream), "model-a")
 		if path == "task_id" {
-			if !errors.Is(err, errStreamStream) {
-				t.Fatal("identity mask accepted")
-			}
+			testutil.True(t, errors.Is(err, errStreamStream), "identity mask accepted")
 		} else if err != nil || got.Text != "OK" {
 			t.Fatalf("official unknown mask no-op rejected: %s", path)
 		}
@@ -267,8 +253,6 @@ func TestServerResultMaskedTextDeltaCannotBecomeAnswer(t *testing.T) {
 	for _, paths := range [][]string{{"server_message_data"}, {"not_a_real_mask"}} {
 		stream := integrityStream(t, compatRootTask("root", call, result), serverResultUpdate(delta, paths...), testDone())
 		got, err := readStream(strings.NewReader(stream), "model-a")
-		if err == nil || got.Text != "" || got.TextBytes != 0 {
-			t.Fatal("masked ignored text became visible output")
-		}
+		testutil.False(t, err == nil || got.Text != "" || got.TextBytes != 0, "masked ignored text became visible output")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"orchids-api/internal/warpproto"
 	"strings"
 	"unicode/utf8"
 
@@ -72,61 +73,15 @@ func buildRequest(model string, prepared preparedRequest) ([]byte, error) {
 	if !validModel(model) || strings.TrimSpace(model) != model || len(model) > 256 || !utf8.ValidString(model) || strings.ContainsAny(model, "\r\n\x00") {
 		return nil, errors.New("invalid warp model")
 	}
-	no, yes := false, true
-	empty := ""
-	platform, shell := "Linux", "sh"
-	autonomy, isolation := warpapi.AutonomyLevel_SUPERVISED, warpapi.IsolationLevel_SANDBOX
-	modelConfig := warpapi.Request_Settings_ModelConfig_builder{Base: &model}
+	settings := warpproto.TextSettings(model)
+	settings.SetShouldPreserveFileContentInHistory(true)
 	if prepared.ContextWindow > 0 {
-		window := uint32(prepared.ContextWindow)
-		modelConfig.BaseModelContextWindowLimit = &window
+		settings.GetModelConfig().SetBaseModelContextWindowLimit(uint32(prepared.ContextWindow))
 	}
-	// With client tools the server may only emit MCP tool calls, which the client
-	// executes. Without them the fence advertises no executable tool at all.
-	supportedTools := []warpapi.ToolType{warpapi.ToolType_SUGGEST_PROMPT}
-	parallel := false
 	if len(prepared.Tools) > 0 {
-		supportedTools = []warpapi.ToolType{warpapi.ToolType_CALL_MCP_TOOL}
-		parallel = prepared.ParallelTools
+		settings.SetSupportedTools([]warpapi.ToolType{warpapi.ToolType_CALL_MCP_TOOL})
+		settings.SetSupportsParallelToolCalls(prepared.ParallelTools)
 	}
-	settings := warpapi.Request_Settings_builder{
-		ModelConfig:                 modelConfig.Build(),
-		RulesEnabled:                &no,
-		WebContextRetrievalEnabled:  &no,
-		SupportsParallelToolCalls:   &parallel,
-		UseAnthropicTextEditorTools: &no,
-		PlanningEnabled:             &no,
-		WarpDriveContextEnabled:     &no,
-		SupportsCreateFiles:         &no,
-		// An empty list permits ANY tool. This passive fence advertises no
-		// executable tool; suggestions are also disabled explicitly below.
-		SupportedTools:                             supportedTools,
-		SupportedCliAgentTools:                     []warpapi.ToolType{warpapi.ToolType_SUGGEST_PROMPT},
-		SupportsLongRunningCommands:                &no,
-		ShouldPreserveFileContentInHistory:         &yes,
-		SupportsTodosUi:                            &no,
-		SupportsLinkedCodeBlocks:                   &no,
-		SupportsStartedChildTaskMessage:            &no,
-		SupportsSuggestPrompt:                      &no,
-		SupportsReadImageFiles:                     &no,
-		SupportsReasoningMessage:                   &no,
-		AutonomyLevel:                              &autonomy,
-		IsolationLevel:                             &isolation,
-		WebSearchEnabled:                           &no,
-		SupportsV4AFileDiffs:                       &no,
-		SupportsSummarizationViaMessageReplacement: &no,
-		SupportsBundledSkills:                      &no,
-		SupportsResearchAgent:                      &no,
-		SupportsOrchestrationV2:                    &no,
-		SupportsBackgroundComputerUse:              &no,
-		SupportsOrchestrationRunners:               &no,
-		SupportsCreateFileOverwrite:                &no,
-		SupportsStoredScreenshots:                  &no,
-		SupportsChatgptSubscriptionError:           &no,
-		SupportsServerSideAgentMessageInjection:    &no,
-		SupportsChatgptSubscriptionCopyText:        &no,
-	}.Build()
-	agent := warpapi.AgentType_AGENT_TYPE_PRIMARY
 	inputs := make([]*warpapi.Request_Input_UserInputs_UserInput, 0, len(prepared.ToolResults)+1)
 	for _, result := range prepared.ToolResults {
 		inputs = append(inputs, warpapi.Request_Input_UserInputs_UserInput_builder{
@@ -134,9 +89,7 @@ func buildRequest(model string, prepared preparedRequest) ([]byte, error) {
 		}.Build())
 	}
 	if prepared.Query != "" {
-		inputs = append(inputs, warpapi.Request_Input_UserInputs_UserInput_builder{
-			UserQuery: warpapi.Request_Input_UserQuery_builder{Query: &prepared.Query, Mode: warpapi.UserQueryMode_builder{}.Build(), IntendedAgent: &agent}.Build(),
-		}.Build())
+		inputs = append(inputs, warpproto.PrimaryText(prepared.Query))
 	}
 	taskContext := warpapi.Request_TaskContext_builder{}.Build()
 	serverID := clientMCPServerID
@@ -164,12 +117,7 @@ func buildRequest(model string, prepared preparedRequest) ([]byte, error) {
 	request := warpapi.Request_builder{
 		TaskContext: taskContext,
 		Input: warpapi.Request_Input_builder{
-			Context: warpapi.InputContext_builder{
-				Directory:       warpapi.InputContext_Directory_builder{Pwd: &empty, Home: &empty, PwdFileSymbolsIndexed: &no}.Build(),
-				OperatingSystem: warpapi.InputContext_OperatingSystem_builder{Platform: &platform, Distribution: &empty}.Build(),
-				Shell:           warpapi.InputContext_Shell_builder{Name: &shell, Version: &empty}.Build(),
-				Images:          images,
-			}.Build(),
+			Context:    warpproto.InputContext(images),
 			UserInputs: warpapi.Request_Input_UserInputs_builder{Inputs: inputs}.Build(),
 		}.Build(),
 		Settings:   settings,
@@ -324,7 +272,7 @@ func readStreamWithProgress(source io.Reader, expectedModel string, initial []by
 			if usage.Measured || !result.Usage.Measured {
 				result.Usage = usage
 			}
-			if usageHasExternalTools(event.GetFinished()) {
+			if warpproto.HasExternalTools(event.GetFinished()) {
 				result.ToolRequested = true
 				return errStreamTool
 			}
@@ -551,7 +499,7 @@ func readStreamWithProgress(source io.Reader, expectedModel string, initial []by
 								return err
 							}
 							result.Usage = usage
-							if usageHasExternalTools(finish) {
+							if warpproto.HasExternalTools(finish) {
 								result.ToolRequested = true
 								return errStreamTool
 							}

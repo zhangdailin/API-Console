@@ -10,6 +10,7 @@ import (
 	"orchids-api/internal/handler"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -52,9 +53,7 @@ func TestWarpCacheStrategyMixDoesNotInjectMarkers(t *testing.T) {
 			})
 			payloads := make(chan upstream.UpstreamRequest, 8)
 			h.SetClientFactory(func(acc *store.Account, cfg *config.Config) handler.UpstreamClient {
-				if cfg.CacheStrategy != "mix" {
-					t.Error("request did not use the configured mix cache strategy")
-				}
+				testutil.CheckFalse(t, cfg.CacheStrategy != "mix", "request did not use the configured mix cache strategy")
 				spec, ok := provider.Lookup(acc.AccountType)
 				if !ok || spec.NewClient == nil {
 					t.Error("Warp provider is not registered")
@@ -73,9 +72,7 @@ func TestWarpCacheStrategyMixDoesNotInjectMarkers(t *testing.T) {
 			}
 			select {
 			case payload := <-payloads:
-				if len(payload.Tools) != 1 {
-					t.Fatal("shared pipeline lost the client tool")
-				}
+				testutil.False(t, len(payload.Tools) != 1, "shared pipeline lost the client tool")
 				if tc.name == "chat_completions" {
 					if len(payload.System) != 0 || len(payload.Messages) != 2 || payload.Messages[0].Role != "system" || payload.Messages[0].Content.Text != system {
 						t.Fatal("shared pipeline lost the chat system message")
@@ -84,24 +81,18 @@ func TestWarpCacheStrategyMixDoesNotInjectMarkers(t *testing.T) {
 					t.Fatal("shared pipeline lost the native Anthropic system text or user message")
 				}
 				blocks := payload.Messages[len(payload.Messages)-1].Content.GetBlocks()
-				if len(blocks) != 1 || blocks[0].Text != warpRouteQuery {
-					t.Fatal("shared pipeline did not retain the user content block")
-				}
+				testutil.False(t, len(blocks) != 1 || blocks[0].Text != warpRouteQuery, "shared pipeline did not retain the user content block")
 				// Inspect the shared request before Warp's protobuf conversion:
 				// checking only the wire could hide discarded cache markers.
 				raw, err := json.Marshal(payload)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				if strings.Contains(string(raw), `"cache_control"`) {
 					t.Fatal("mix cache strategy injected cache_control into the Warp shared payload")
 				}
 			default:
 				t.Fatal("request bypassed the shared provider pipeline")
 			}
-			if len(payloads) != 0 {
-				t.Fatal("one client request produced multiple shared upstream payloads")
-			}
+			testutil.False(t, len(payloads) != 0, "one client request produced multiple shared upstream payloads")
 		})
 	}
 }

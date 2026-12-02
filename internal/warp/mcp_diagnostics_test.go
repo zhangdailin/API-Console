@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"orchids-api/internal/debug"
+	"orchids-api/internal/testutil"
 )
 
 func TestMCPDiagnosticsDistinguishDeclarationsAndCallsWithoutContent(t *testing.T) {
@@ -51,25 +52,17 @@ func TestMCPDiagnosticsDistinguishDeclarationsAndCallsWithoutContent(t *testing.
 				calls++
 				body, err := io.ReadAll(r.Body)
 				var wire warpapi.Request
-				if err != nil || proto.Unmarshal(body, &wire) != nil {
-					t.Fatal("invalid outgoing request")
-				}
+				testutil.False(t, err != nil || proto.Unmarshal(body, &wire) != nil, "invalid outgoing request")
 				count := 0
 				for _, server := range wire.GetMcpContext().GetServers() {
 					count += len(server.GetTools())
-					if server.GetId() != clientMCPServerID {
-						t.Fatal("outgoing installation was not the expected UUID")
-					}
+					testutil.False(t, server.GetId() != clientMCPServerID, "outgoing installation was not the expected UUID")
 				}
-				if count != tc.wantTools {
-					t.Fatal("wire declarations do not match the diagnostic count")
-				}
+				testutil.False(t, count != tc.wantTools, "wire declarations do not match the diagnostic count")
 				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(stream)), Request: r}, nil
 			})}
 			ctx, capture := debug.WithCapture(bindingAuthContext(t, 1, "synthetic-diagnostic-key"), "test-request")
-			if err := client.SendRequestWithPayload(ctx, req, nil, nil); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, client.SendRequestWithPayload(ctx, req, nil, nil))
 			sections := capture.Bundle().Sections
 			if calls != 1 || len(sections) != 1 || sections[0].Name != "3_warp_diagnostic.json" {
 				t.Fatal("unexpected retry or capture section")
@@ -79,9 +72,7 @@ func TestMCPDiagnosticsDistinguishDeclarationsAndCallsWithoutContent(t *testing.
 				t.Fatalf("wrong content-free MCP diagnostic: %s", sections[0].Payload)
 			}
 			for _, forbidden := range []string{private, "private-message", "private-call", "private-conversation", clientMCPServerID, "synthetic-diagnostic-key"} {
-				if strings.Contains(sections[0].Payload, forbidden) {
-					t.Fatal("MCP diagnostic exposed request or response content")
-				}
+				testutil.False(t, strings.Contains(sections[0].Payload, forbidden), "MCP diagnostic exposed request or response content")
 			}
 		})
 	}

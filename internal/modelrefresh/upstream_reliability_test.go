@@ -8,6 +8,7 @@ import (
 	"orchids-api/internal/cline"
 	"orchids-api/internal/config"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/workbuddy"
 	"strings"
 	"sync"
@@ -36,23 +37,15 @@ func TestUpstreamReliabilityModelDiscoveryPersistsRotatedCredentials(t *testing.
 			}))
 			defer server.Close()
 			acc := &store.Account{AccountType: "workbuddy", Enabled: true, Weight: 1, WorkBuddyAccessToken: "old-access", WorkBuddyRefreshToken: "old-refresh", WorkBuddyExpiresAt: time.Now().Add(-time.Hour), WorkBuddyUID: "uid"}
-			if err := s.CreateAccount(context.Background(), acc); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.CreateAccount(context.Background(), acc))
 			cfg := &config.Config{WorkBuddyBaseURL: server.URL}
 			report, err := discoverAccountCatalogModels(context.Background(), cfg, s, channel, 1)
-			if err != nil || len(report.Candidates) == 0 {
-				t.Fatalf("catalog failed: %v; report=%+v", err, report)
-			}
+			testutil.Falsef(t, err != nil || len(report.Candidates) == 0, "catalog failed: %v; report=%+v", err, report)
 			got, err := s.GetAccount(context.Background(), acc.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			saved := got.WorkBuddyRefreshToken
 			t.Logf("upstream rotations=%d catalog-success=true", rotations)
-			if saved != "rotated-refresh" {
-				t.Errorf("successful %s catalog discovery discarded rotated refresh credential", channel)
-			}
+			testutil.CheckFalsef(t, saved != "rotated-refresh", "successful %s catalog discovery discarded rotated refresh credential", channel)
 		})
 	}
 }
@@ -88,9 +81,7 @@ func TestCredentialRotationIsSharedAcrossClientInstances(t *testing.T) {
 				acc.ClineAccessToken = "old-access"
 				acc.ClineExpiresAt = time.Now().Add(-time.Hour)
 			}
-			if err := s.CreateAccount(context.Background(), acc); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.CreateAccount(context.Background(), acc))
 			cfg := &config.Config{WorkBuddyBaseURL: server.URL, ClineAPIBaseURL: server.URL}
 			var functions []func() error
 			for range 8 {
@@ -113,9 +104,7 @@ func TestCredentialRotationIsSharedAcrossClientInstances(t *testing.T) {
 			wg.Wait()
 			close(errs)
 			for err := range errs {
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 			}
 			if rotations.Load() != 1 {
 				t.Fatalf("same account rotated %d times across clients", rotations.Load())

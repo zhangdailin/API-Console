@@ -25,8 +25,7 @@ func TestHandleKeyByIDRotatesSecret(t *testing.T) {
 	ctx := context.Background()
 
 	createReq := httptest.NewRequest(http.MethodPost, "/api/keys", strings.NewReader(`{"name":"client"}`))
-	createRec := httptest.NewRecorder()
-	a.HandleKeys(createRec, createReq)
+	createRec := testutil.RecordResponse(createReq, a.HandleKeys)
 	testutil.Equal(t, createRec.Code, http.StatusCreated)
 	var created CreateKeyResponse
 	testutil.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created), "decode create response: %v")
@@ -34,8 +33,7 @@ func TestHandleKeyByIDRotatesSecret(t *testing.T) {
 	testutil.CheckNoError(t, err)
 
 	rotateReq := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/keys/%d/rotate", created.ID), nil)
-	rotateRec := httptest.NewRecorder()
-	a.HandleKeyByID(rotateRec, rotateReq)
+	rotateRec := testutil.RecordResponse(rotateReq, a.HandleKeyByID)
 	testutil.Equal(t, rotateRec.Code, http.StatusOK)
 	var rotated CreateKeyResponse
 	testutil.NoError(t, json.Unmarshal(rotateRec.Body.Bytes(), &rotated), "decode rotate response: %v")
@@ -52,8 +50,7 @@ func TestHandleKeyByIDRotatesSecret(t *testing.T) {
 	// The list must keep withholding the secret; rotation is the reveal path,
 	// not the listing endpoint.
 	listReq := httptest.NewRequest(http.MethodGet, "/api/keys", nil)
-	listRec := httptest.NewRecorder()
-	a.HandleKeys(listRec, listReq)
+	listRec := testutil.RecordResponse(listReq, a.HandleKeys)
 	testutil.Equal(t, listRec.Code, http.StatusOK)
 	body := listRec.Body.String()
 	testutil.MustNotContainAny(t, body, rotated.Key, created.Key, "key_full")
@@ -69,8 +66,7 @@ func TestHandleKeyByIDRejectsUnknownAction(t *testing.T) {
 	a := New(s, "admin", "pass", &config.Config{})
 
 	createReq := httptest.NewRequest(http.MethodPost, "/api/keys", strings.NewReader(`{"name":"client"}`))
-	createRec := httptest.NewRecorder()
-	a.HandleKeys(createRec, createReq)
+	createRec := testutil.RecordResponse(createReq, a.HandleKeys)
 	testutil.Equal(t, createRec.Code, http.StatusCreated)
 	var created CreateKeyResponse
 	testutil.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created), "decode create response: %v")
@@ -83,8 +79,7 @@ func TestHandleKeyByIDRejectsUnknownAction(t *testing.T) {
 		{fmt.Sprintf("/api/keys/%d", created.ID), http.StatusMethodNotAllowed},
 	} {
 		req := httptest.NewRequest(http.MethodPost, tc.path, nil)
-		rec := httptest.NewRecorder()
-		a.HandleKeyByID(rec, req)
+		rec := testutil.RecordResponse(req, a.HandleKeyByID)
 		testutil.Equal(t, rec.Code, tc.want)
 	}
 

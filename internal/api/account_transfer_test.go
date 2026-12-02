@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"orchids-api/internal/config"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"strings"
 	"testing"
 	"time"
@@ -17,9 +18,7 @@ func transferAPI(t *testing.T, key byte) (*API, *store.Store) {
 	t.Helper()
 	mini := miniredis.RunT(t)
 	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "transfer:", CredentialEncryptionKey: bytes.Repeat([]byte{key}, 32)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return New(s, "admin", "password", &config.Config{}), s
 }
@@ -31,9 +30,7 @@ func importBackup(t *testing.T, a *API, body []byte) ImportResult {
 		t.Fatalf("import status %d: %s", w.Code, w.Body.String())
 	}
 	var result ImportResult
-	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
 	return result
 }
 
@@ -44,13 +41,9 @@ func TestAccountBackupRejectsGenericCredentialSlots(t *testing.T) {
 		{AccountType: "cline", ClientCookie: `{"accessToken":"access","refreshToken":"refresh"}`},
 	}}
 	body, err := json.Marshal(backup)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	result := importBackup(t, a, body)
-	if result.Imported != 0 || result.Skipped != 2 {
-		t.Fatalf("result: %+v", result)
-	}
+	testutil.Falsef(t, result.Imported != 0 || result.Skipped != 2, "result: %+v", result)
 	rows, err := s.ListAccounts(t.Context())
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("rows=%d err=%v", len(rows), err)
@@ -71,9 +64,7 @@ func TestAccountBackupRestoresEveryChannelAcrossEncryptionKeys(t *testing.T) {
 		rows[i].Enabled = true
 		rows[i].RequestCount = 99
 		rows[i].TokensToday = 123
-		if err := s.CreateAccount(t.Context(), &rows[i]); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, s.CreateAccount(t.Context(), &rows[i]))
 	}
 	w := httptest.NewRecorder()
 	source.HandleExport(w, httptest.NewRequest(http.MethodGet, "/api/export", nil))
@@ -81,22 +72,14 @@ func TestAccountBackupRestoresEveryChannelAcrossEncryptionKeys(t *testing.T) {
 		t.Fatalf("export failed: %d", w.Code)
 	}
 	var backup ExportData
-	if err := json.Unmarshal(w.Body.Bytes(), &backup); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(w.Body.Bytes(), &backup))
 	for _, row := range backup.Accounts {
-		if row.ID != 0 || row.RequestCount != 0 {
-			t.Fatal("instance IDs or counters exported")
-		}
+		testutil.False(t, row.ID != 0 || row.RequestCount != 0, "instance IDs or counters exported")
 	}
 	result := importBackup(t, target, w.Body.Bytes())
-	if result.Imported != 3 || result.Skipped != 0 {
-		t.Fatalf("result: %+v", result)
-	}
+	testutil.Falsef(t, result.Imported != 3 || result.Skipped != 0, "result: %+v", result)
 	restored, err := destination.ListAccounts(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	byChannel := map[string]*store.Account{}
 	for _, row := range restored {
 		byChannel[row.AccountType] = row
@@ -111,9 +94,7 @@ func TestAccountBackupRestoresEveryChannelAcrossEncryptionKeys(t *testing.T) {
 		}
 	}
 	again := importBackup(t, target, w.Body.Bytes())
-	if again.Imported != 0 || again.Duplicates != 3 {
-		t.Fatalf("repeat import duplicated rows: %+v", again)
-	}
+	testutil.Falsef(t, again.Imported != 0 || again.Duplicates != 3, "repeat import duplicated rows: %+v", again)
 	backup.Accounts[0].Name = "do not overwrite"
 	for i := range backup.Accounts {
 		if backup.Accounts[i].AccountType == "workbuddy" {
@@ -122,13 +103,9 @@ func TestAccountBackupRestoresEveryChannelAcrossEncryptionKeys(t *testing.T) {
 	}
 	encoded, _ := json.Marshal(backup)
 	again = importBackup(t, target, encoded)
-	if again.Duplicates != 3 {
-		t.Fatal("stable identity not detected")
-	}
+	testutil.False(t, again.Duplicates != 3, "stable identity not detected")
 	restored, _ = destination.ListAccounts(t.Context())
-	if len(restored) != 3 {
-		t.Fatal("duplicate rows inserted")
-	}
+	testutil.False(t, len(restored) != 3, "duplicate rows inserted")
 }
 func TestAccountImportRejectsInvalidFilesAndReportsInvalidRows(t *testing.T) {
 	a, _ := transferAPI(t, 1)
@@ -141,9 +118,7 @@ func TestAccountImportRejectsInvalidFilesAndReportsInvalidRows(t *testing.T) {
 	}
 	body := []byte(`{"version":1,"accounts":[{"account_type":"workbuddy"},{"account_type":"retired","refresh_token":"refresh"},{"account_type":"cline"},{"account_type":"grok","credential_type":"oauth"},{"account_type":"warp"}]}`)
 	result := importBackup(t, a, body)
-	if result.Invalid != 5 || result.Imported != 0 || len(result.Issues) != 5 {
-		t.Fatalf("invalid credentials accepted: %+v", result)
-	}
+	testutil.Falsef(t, result.Invalid != 5 || result.Imported != 0 || len(result.Issues) != 5, "invalid credentials accepted: %+v", result)
 	oversized := `{"version":1,"accounts":[],"padding":"` + strings.Repeat("x", 8<<20) + `"}`
 	w := httptest.NewRecorder()
 	a.HandleImport(w, httptest.NewRequest(http.MethodPost, "/api/import", strings.NewReader(oversized)))
@@ -155,7 +130,5 @@ func TestAccountImportDuplicatesWithinFileAreSkipped(t *testing.T) {
 	a, _ := transferAPI(t, 1)
 	body := []byte(`{"version":1,"accounts":[{"account_type":"cline","cline_refresh_token":"same"},{"account_type":"cline","cline_refresh_token":"same"}]}`)
 	result := importBackup(t, a, body)
-	if result.Imported != 1 || result.Duplicates != 1 {
-		t.Fatalf("within-file duplicate: %+v", result)
-	}
+	testutil.Falsef(t, result.Imported != 1 || result.Duplicates != 1, "within-file duplicate: %+v", result)
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"orchids-api/internal/chatwire"
+	"orchids-api/internal/testutil"
 )
 
 func TestBuildChatDocumentWire(t *testing.T) {
@@ -26,27 +27,17 @@ func TestBuildChatDocumentWire(t *testing.T) {
 			var req chatwire.Request
 			if strings.HasPrefix(tc.name, "messages") {
 				var raw anthropicMessagesRequest
-				if err := json.Unmarshal([]byte(message), &raw); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, json.Unmarshal([]byte(message), &raw))
 				var err error
 				req, err = anthropicRequestToChat(raw)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 			} else if err := json.Unmarshal([]byte(message), &req); err != nil {
 				t.Fatal(err)
 			}
-			if err := normalizeBuildChatDocuments(req.Messages); err != nil {
-				t.Fatal(err)
-			}
-			if err := req.Validate(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, normalizeBuildChatDocuments(req.Messages))
+			testutil.NoError(t, req.Validate())
 			payload, err := (&Handler{}).responsesPayloadFromChat(ModelSpec{UpstreamModel: req.Model}, &req, true)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			got := payload["input"].([]any)[0].(map[string]any)["content"]
 			want := []any{
 				map[string]any{"type": "input_text", "text": "Read this PDF"},
@@ -67,9 +58,7 @@ func TestBuildChatRejectsAmbiguousOrUnscopedDocuments(t *testing.T) {
 		`{"type":"file","file":{"file_data":"JVBERg=="}}`,
 	} {
 		var req chatwire.Request
-		if err := json.Unmarshal([]byte(`{"model":"grok-4.7","messages":[{"role":"user","content":[`+file+`]}]}`), &req); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, json.Unmarshal([]byte(`{"model":"grok-4.7","messages":[{"role":"user","content":[`+file+`]}]}`), &req))
 		if err := normalizeBuildChatDocuments(req.Messages); err == nil || !strings.Contains(err.Error(), "messages[0].content[0]") {
 			t.Fatalf("expected a file validation error, got %v", err)
 		}

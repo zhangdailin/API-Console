@@ -9,6 +9,7 @@ import (
 
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -19,9 +20,7 @@ func clientHintsRaw(t *testing.T, fields map[string]any) json.RawMessage {
 		request[key] = value
 	}
 	raw, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return raw
 }
 
@@ -92,9 +91,7 @@ func TestClientHintsFourSyntheticRequestShapes(t *testing.T) {
 				System   []prompt.SystemItem `json:"system"`
 				Tools    []any               `json:"tools"`
 			}
-			if err := json.Unmarshal(raw, &decoded); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal(raw, &decoded))
 			prepared, err := validateRequest(upstream.UpstreamRequest{Model: decoded.Model, Messages: decoded.Messages, System: decoded.System, Tools: decoded.Tools})
 			if err != nil {
 				t.Fatalf("synthetic client normalized shape rejected: %v", err)
@@ -141,9 +138,7 @@ func TestClientHintsContextManagementOnlyExactNoOps(t *testing.T) {
 }
 
 func TestClientHintsSafeguardsCannotBeSilentlyDiscarded(t *testing.T) {
-	if err := validateRawRequest(clientHintsRaw(t, map[string]any{"safeguards": []any{}})); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, validateRawRequest(clientHintsRaw(t, map[string]any{"safeguards": []any{}})))
 	for name, value := range map[string]any{
 		"object": map[string]any{}, "null": nil, "string": "synthetic-sensitive-value", "boolean": false,
 		"entry": []any{map[string]any{"type": "synthetic-sensitive-value"}}, "null_entry": []any{nil},

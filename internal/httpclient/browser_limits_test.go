@@ -15,15 +15,14 @@ import (
 
 	"golang.org/x/net/http2"
 	"orchids-api/internal/config"
+	"orchids-api/internal/testutil"
 )
 
 func testH2Browser(t *testing.T, handler http.Handler, headerTimeout time.Duration) (*http.Client, *httptest.Server) {
 	t.Helper()
 	s := httptest.NewUnstartedServer(handler)
 	s.EnableHTTP2 = true
-	if err := http2.ConfigureServer(s.Config, &http2.Server{MaxConcurrentStreams: 1}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, http2.ConfigureServer(s.Config, &http2.Server{MaxConcurrentStreams: 1}))
 	s.StartTLS()
 	t.Cleanup(s.Close)
 	c := GetSharedBrowserHTTPClientWithLimits(t.Name(), 2*time.Second, headerTimeout, nil, &config.Config{UpstreamMaxConnsPerHost: 1, UpstreamMaxIdleConnsPerHost: 1})
@@ -52,9 +51,7 @@ func TestBrowserH2HeaderTimerLeavesStreamingBodyAlive(t *testing.T) {
 		io.WriteString(w, "ok")
 	}), 40*time.Millisecond)
 	resp, err := c.Get(s.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil || string(raw) != "ok" || resp.ProtoMajor != 2 {
@@ -82,28 +79,20 @@ func TestBrowserH2ConnectionLimitDoesNotDeadlockStreamWaiters(t *testing.T) {
 	wg.Wait()
 	close(errs)
 	for err := range errs {
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 	}
 }
 
 func TestH2SocketAdmissionWaitHonorsCancellation(t *testing.T) {
 	limits := &h2ConnectionLimits{max: 1}
 	release, err := limits.acquire(context.Background(), "host:443")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	_, err = limits.acquire(ctx, "host:443")
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("socket waiter error=%v", err)
-	}
+	testutil.Falsef(t, !errors.Is(err, context.DeadlineExceeded), "socket waiter error=%v", err)
 	release()
 	limits.mu.Lock()
 	defer limits.mu.Unlock()
-	if len(limits.hosts) != 0 {
-		t.Fatal("socket admission retained an idle gate")
-	}
+	testutil.False(t, len(limits.hosts) != 0, "socket admission retained an idle gate")
 }

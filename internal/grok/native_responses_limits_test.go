@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"orchids-api/internal/testutil"
 )
 
 // nativeResponseFixture is a completed Build response with a message and a
@@ -38,9 +40,7 @@ func TestNativeReasoningRecoverySpendsOnePhysicalCall(t *testing.T) {
 			return
 		}
 		item := body["input"].([]any)[0].(map[string]any)
-		if item["content"] != "Prior model reasoning summary:\nold plan" {
-			t.Error("recovery sent an unlabelled plan")
-		}
+		testutil.CheckFalse(t, item["content"] != "Prior model reasoning summary:\nold plan", "recovery sent an unlabelled plan")
 		response := nativeResponseFixture(false)
 		response["output"] = response["output"].([]any)[:1]
 		_ = json.NewEncoder(w).Encode(response)
@@ -52,17 +52,13 @@ func TestNativeReasoningRecoverySpendsOnePhysicalCall(t *testing.T) {
 		copy.ID = 0
 		copy.GrokModels = []string{"grok-4.7"}
 		copy.GrokModelsSyncedAt = time.Now()
-		if err := h.lb.Store.CreateAccount(context.Background(), &copy); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, h.lb.Store.CreateAccount(context.Background(), &copy))
 	}
 	cfg := h.configSnapshot().Clone()
 	cfg.AccountSwitchCount = 2
 	h.SetConfig(cfg)
 	sess, err := h.openCLIAccountSession(context.Background(), nil, "grok-4.7")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer sess.Close()
 	payload := map[string]any{"reasoning": map[string]any{"effort": "high"}, "input": []any{map[string]any{"type": "reasoning", "encrypted_content": "bad-proof", "summary": []any{map[string]any{"text": "old plan"}}}}}
 	rec := httptest.NewRecorder()
@@ -89,22 +85,16 @@ func TestNativeRecoveryExhaustionDoesNotSelectAnotherAccount(t *testing.T) {
 	acc.ID = 0
 	acc.GrokModels = []string{"grok-4.7"}
 	acc.GrokModelsSyncedAt = time.Now()
-	if err := h.lb.Store.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, h.lb.Store.CreateAccount(t.Context(), acc))
 	copy := *acc
 	copy.ID = 0
 	copy.OAuthAccessToken = jwtWithClaims(t, `{"sub":"audit-second-fixture","team_id":"audit-second-team"}`)
-	if err := h.lb.Store.CreateAccount(t.Context(), &copy); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, h.lb.Store.CreateAccount(t.Context(), &copy))
 	cfg := h.configSnapshot().Clone()
 	cfg.AccountSwitchCount = 2
 	h.SetConfig(cfg)
 	sess, err := h.openCLIAccountSession(t.Context(), nil, "grok-4.7")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer sess.Close()
 	originalAccountID := sess.acc.ID
 	payload := map[string]any{"reasoning": map[string]any{"effort": "high"}, "input": []any{map[string]any{"type": "reasoning", "encrypted_content": "bad-proof", "summary": []any{map[string]any{"text": "old plan"}}}}}

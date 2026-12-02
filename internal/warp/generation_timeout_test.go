@@ -18,6 +18,7 @@ import (
 	"orchids-api/internal/config"
 	"orchids-api/internal/debug"
 	apperrors "orchids-api/internal/errors"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -26,9 +27,7 @@ func capturedGenerationDiagnostic(t *testing.T, capture *debug.Capture) generati
 	for _, section := range capture.Bundle().Sections {
 		if section.Name == "3_warp_diagnostic.json" {
 			var diagnostic generationDiagnostic
-			if err := json.Unmarshal([]byte(section.Payload), &diagnostic); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal([]byte(section.Payload), &diagnostic))
 			return diagnostic
 		}
 	}
@@ -161,9 +160,7 @@ func TestWarpGenerationTransportTimeoutIsSanitized(t *testing.T) {
 		t.Fatalf("wrong transport timeout result: %v, %+v", err, diagnostic)
 	}
 	raw, _ := json.Marshal(capture.Bundle())
-	if strings.Contains(string(raw)+fmt.Sprint(err), "private") {
-		t.Fatal("raw transport error escaped sanitization")
-	}
+	testutil.False(t, strings.Contains(string(raw)+fmt.Sprint(err), "private"), "raw transport error escaped sanitization")
 }
 
 func TestWarpGenerationCallerCancellationIsPreserved(t *testing.T) {
@@ -189,7 +186,5 @@ func TestWarpGenerationCallerCancellationIsPreserved(t *testing.T) {
 	}()
 	emitted := 0
 	err := client.SendRequestWithPayload(ctx, testRequest(), func(upstream.SSEMessage) { emitted++ }, nil)
-	if !errors.Is(err, context.Canceled) || emitted != 0 {
-		t.Fatalf("caller cancellation was lost or partial output emitted: %v", err)
-	}
+	testutil.Falsef(t, !errors.Is(err, context.Canceled) || emitted != 0, "caller cancellation was lost or partial output emitted: %v", err)
 }

@@ -74,14 +74,10 @@ func TestRedisConnTrackerCancelsOnlyTheLostRequest(t *testing.T) {
 	b, closeB := WithConnLeaseScope(t.Context())
 	defer closeB()
 	x, ok := ReserveConnection(a, tracker, 42, 2)
-	if !ok {
-		t.Fatal("first reservation failed")
-	}
+	testutil.True(t, ok, "first reservation failed")
 	defer x()
 	y, ok := ReserveConnection(b, tracker, 42, 2)
-	if !ok {
-		t.Fatal("second reservation failed")
-	}
+	testutil.True(t, ok, "second reservation failed")
 	defer y()
 	tracker.mu.Lock()
 	lost := tracker.held[42][0].id
@@ -89,13 +85,9 @@ func TestRedisConnTrackerCancelsOnlyTheLostRequest(t *testing.T) {
 
 	mini.SetError("temporarily unavailable")
 	tracker.renewBatch()
-	if a.Err() != nil || b.Err() != nil {
-		t.Fatal("a transient error canceled a still-valid lease")
-	}
+	testutil.False(t, a.Err() != nil || b.Err() != nil, "a transient error canceled a still-valid lease")
 	mini.SetError("")
-	if err := client.ZRem(t.Context(), tracker.key(42), lost).Err(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, client.ZRem(t.Context(), tracker.key(42), lost).Err())
 	tracker.renewBatch()
 	if context.Cause(a) != ErrConnectionLeaseLost || b.Err() != nil {
 		t.Fatalf("incorrect request cancellation: first=%v second=%v", context.Cause(a), context.Cause(b))
@@ -105,9 +97,7 @@ func TestRedisConnTrackerCancelsOnlyTheLostRequest(t *testing.T) {
 		t.Fatalf("releasing a lost lease released its peer: %d", n)
 	}
 	y()
-	if b.Err() != nil {
-		t.Fatal("normal release canceled the logical request")
-	}
+	testutil.False(t, b.Err() != nil, "normal release canceled the logical request")
 }
 
 func TestRedisConnTrackerStopsAtLastProvenDeadlineDuringOutage(t *testing.T) {
@@ -119,9 +109,7 @@ func TestRedisConnTrackerStopsAtLastProvenDeadlineDuringOutage(t *testing.T) {
 	ctx, closeScope := WithConnLeaseScope(t.Context())
 	defer closeScope()
 	release, ok := ReserveConnection(ctx, tracker, 1, 1)
-	if !ok {
-		t.Fatal("initial reservation failed")
-	}
+	testutil.True(t, ok, "initial reservation failed")
 	defer release()
 
 	mini.SetError("temporarily unavailable")

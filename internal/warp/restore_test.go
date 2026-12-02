@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -31,13 +32,9 @@ func TestMultiTurnTranscriptIsCompleteAndOrdered(t *testing.T) {
 	}
 	messages = append(messages, textMessage("user", "final question"))
 	prepared, err := validateRequest(historyRequest(messages...))
-	if err != nil {
-		t.Fatalf("bounded history rejected: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "bounded history rejected: %v", err)
 	for _, want := range []string{"System instructions:", "User: question", "Assistant: answer", "User: final question"} {
-		if !strings.Contains(prepared.Query, want) {
-			t.Fatalf("transcript missing %q", want)
-		}
+		testutil.Falsef(t, !strings.Contains(prepared.Query, want), "transcript missing %q", want)
 	}
 	// Longer conversations retain every supplied pair.
 	extra := append(append([]prompt.Message(nil), messages...), textMessage("assistant", "answer"), textMessage("user", "too many"))
@@ -52,9 +49,7 @@ func TestTranscriptPreservesOldestPartsAboveFormerByteCeiling(t *testing.T) {
 	prepared, err := validateRequest(historyRequest(
 		textMessage("user", big), textMessage("assistant", big), textMessage("user", "now"),
 	))
-	if err != nil {
-		t.Fatalf("oversized transcript rejected instead of trimmed: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "oversized transcript rejected instead of trimmed: %v", err)
 	if prepared.Query != "User: "+big+"\n\nAssistant: "+big+"\n\nUser: now" {
 		t.Fatalf("transcript was shortened: %d bytes", len(prepared.Query))
 	}
@@ -69,9 +64,7 @@ func TestToolCallsAreRenderedAsTextForTheNextTurn(t *testing.T) {
 		{Type: "tool_result", ToolUseID: "call-1", Content: "found it"},
 	}}}
 	prepared, err := validateRequest(historyRequest(textMessage("user", "go"), assistant, result))
-	if err != nil {
-		t.Fatalf("tool transcript rejected: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "tool transcript rejected: %v", err)
 	for _, want := range []string{"Assistant tool call (id=call-1, name=lookup)", `{"q":"x"}`, "Tool result (id=call-1): found it"} {
 		if !strings.Contains(prepared.Query, want) {
 			t.Fatalf("transcript missing %q: %s", want, prepared.Query)
@@ -90,21 +83,13 @@ func TestClientToolsBecomeMCPContextAndSelectOnlyMCPTool(t *testing.T) {
 		t.Fatalf("client tool not converted: %+v, %v", prepared, err)
 	}
 	body, err := buildRequest("model-a", prepared)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var request warpapi.Request
-	if proto.Unmarshal(body, &request) != nil {
-		t.Fatal("request rejected")
-	}
+	testutil.False(t, proto.Unmarshal(body, &request) != nil, "request rejected")
 	tools := request.GetSettings().GetSupportedTools()
-	if len(tools) != 1 || tools[0] != warpapi.ToolType_CALL_MCP_TOOL {
-		t.Fatalf("supported tools = %v, want only CALL_MCP_TOOL", tools)
-	}
+	testutil.Falsef(t, len(tools) != 1 || tools[0] != warpapi.ToolType_CALL_MCP_TOOL, "supported tools = %v, want only CALL_MCP_TOOL", tools)
 	servers := request.GetMcpContext().GetServers()
-	if len(servers) != 1 || servers[0].GetId() != clientMCPServerID {
-		t.Fatalf("mcp server not declared: %+v", servers)
-	}
+	testutil.Falsef(t, len(servers) != 1 || servers[0].GetId() != clientMCPServerID, "mcp server not declared: %+v", servers)
 	declared := servers[0].GetTools()
 	if len(declared) != 1 || declared[0].GetName() != "lookup" || declared[0].GetInputSchema() == nil {
 		t.Fatalf("mcp tools not declared: %+v", declared)
@@ -117,13 +102,9 @@ func TestContextWindowIsSentOnlyWhenObserved(t *testing.T) {
 		want   bool
 	}{{0, false}, {200000, true}} {
 		body, err := buildRequest("model-a", preparedRequest{Query: "hi", ContextWindow: tc.window})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		var request warpapi.Request
-		if proto.Unmarshal(body, &request) != nil {
-			t.Fatal("request rejected")
-		}
+		testutil.False(t, proto.Unmarshal(body, &request) != nil, "request rejected")
 		got := request.GetSettings().GetModelConfig().HasBaseModelContextWindowLimit()
 		if got != tc.want {
 			t.Fatalf("window %d present=%t want %t", tc.window, got, tc.want)
@@ -134,9 +115,7 @@ func TestContextWindowIsSentOnlyWhenObserved(t *testing.T) {
 func mcpToolCallEvent(t *testing.T, id, name string, args map[string]any) *warpapi.ResponseEvent {
 	t.Helper()
 	schema, err := structpb.NewStruct(args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return testAction(warpapi.ClientAction_builder{AddMessagesToTask: warpapi.ClientAction_AddMessagesToTask_builder{
 		TaskId: proto.String("root"),
 		Messages: []*warpapi.Message{warpapi.Message_builder{Id: proto.String("message-" + id), ToolCall: warpapi.Message_ToolCall_builder{
@@ -151,9 +130,7 @@ func mcpToolCallEvent(t *testing.T, id, name string, args map[string]any) *warpa
 func TestStreamEmitsClientToolCallsAndCompletesWithoutText(t *testing.T) {
 	stream := testSSE(t, compatRootTask("root", testOutput("m", "thinking"))) + testSSE(t, mcpToolCallEvent(t, "call-1", "lookup", map[string]any{"q": "x"})) + testSSE(t, testDone())
 	result, err := readStream(strings.NewReader(stream), "model-a")
-	if err != nil || !result.Complete || len(result.ToolCalls) != 1 {
-		t.Fatalf("tool turn rejected: result=%+v err=%v", result, err)
-	}
+	testutil.Falsef(t, err != nil || !result.Complete || len(result.ToolCalls) != 1, "tool turn rejected: result=%+v err=%v", result, err)
 	if call := result.ToolCalls[0]; call.ID != "call-1" || call.Name != "lookup" || call.Args != `{"q":"x"}` {
 		t.Fatalf("tool call not mapped: %+v", call)
 	}
@@ -198,9 +175,7 @@ func TestClientEmitsToolCallEventAndFinishReason(t *testing.T) {
 			sawFinish = event.Event["finishReason"] == "tool_use"
 		}
 	}
-	if calls.Load() != 1 || !sawCall || !sawFinish {
-		t.Fatalf("tool event or finish reason missing: %+v", events)
-	}
+	testutil.Falsef(t, calls.Load() != 1 || !sawCall || !sawFinish, "tool event or finish reason missing: %+v", events)
 }
 
 // A malformed base64 frame must still fail closed even under a tool turn.
@@ -233,9 +208,7 @@ func TestHistoricalToolCallsDoNotSetPaidGenerationBudget(t *testing.T) {
 		prompt.Message{Role: "user", Content: prompt.MessageContent{Blocks: []prompt.ContentBlock{{Type: "tool_result", ToolUseID: "call", Content: "ok"}}}},
 	)
 	prepared, err := validateRequest(historyRequest(messages...))
-	if err != nil || prepared.ToolRounds != 0 {
-		t.Fatal("historical tool blocks were treated as paid Warp generations")
-	}
+	testutil.False(t, err != nil || prepared.ToolRounds != 0, "historical tool blocks were treated as paid Warp generations")
 }
 
 func TestToolResultsTravelAsTypedMCPInputs(t *testing.T) {
@@ -252,20 +225,14 @@ func TestToolResultsTravelAsTypedMCPInputs(t *testing.T) {
 		Tools: []any{map[string]any{"type": "function", "function": map[string]any{"name": "lookup", "parameters": map[string]any{"type": "object"}}}},
 	}
 	prepared, err := validateRequest(req)
-	if err != nil || len(prepared.ToolResults) != 1 {
-		t.Fatalf("tool result not prepared: %+v, %v", prepared, err)
-	}
+	testutil.Falsef(t, err != nil || len(prepared.ToolResults) != 1, "tool result not prepared: %+v, %v", prepared, err)
 	if prepared.ToolResults[0].ID != "call-1" || prepared.ToolResults[0].Name != "lookup" || prepared.ToolResults[0].Content != "found it" {
 		t.Fatalf("tool result mapping wrong: %+v", prepared.ToolResults[0])
 	}
 	body, err := buildRequest("model-a", prepared)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var request warpapi.Request
-	if proto.Unmarshal(body, &request) != nil {
-		t.Fatal("request rejected")
-	}
+	testutil.False(t, proto.Unmarshal(body, &request) != nil, "request rejected")
 	inputs := request.GetInput().GetUserInputs().GetInputs()
 	if len(inputs) != 2 {
 		t.Fatalf("expected typed result + query, got %d", len(inputs))
@@ -278,7 +245,5 @@ func TestToolResultsTravelAsTypedMCPInputs(t *testing.T) {
 		t.Fatalf("tool_call_id = %q", result.GetToolCallId())
 	}
 	texts := result.GetCallMcpTool().GetSuccess().GetResults()
-	if len(texts) != 1 || texts[0].GetText().GetText() != "found it" {
-		t.Fatalf("typed MCP result missing: %+v", texts)
-	}
+	testutil.Falsef(t, len(texts) != 1 || texts[0].GetText().GetText() != "found it", "typed MCP result missing: %+v", texts)
 }

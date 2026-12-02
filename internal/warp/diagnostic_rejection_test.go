@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"orchids-api/internal/debug"
+	"orchids-api/internal/testutil"
 )
 
 func TestDetailedRejectionReachesOnlyContentFreeDiagnostic(t *testing.T) {
@@ -21,9 +22,7 @@ func TestDetailedRejectionReachesOnlyContentFreeDiagnostic(t *testing.T) {
 	})}
 	ctx, capture := debug.WithCapture(context.Background(), "test-request")
 	err := client.SendRequestWithPayload(ctx, testRequest(), nil, nil)
-	if err == nil {
-		t.Fatal("unpaired result accepted")
-	}
+	testutil.False(t, err == nil, "unpaired result accepted")
 	var found bool
 	for _, section := range capture.Bundle().Sections {
 		if section.Name != "3_warp_diagnostic.json" {
@@ -38,10 +37,6 @@ func TestDetailedRejectionReachesOnlyContentFreeDiagnostic(t *testing.T) {
 		}
 		found = true
 	}
-	if !found {
-		t.Fatal("missing diagnostic")
-	}
-	if strings.Contains(err.Error(), private) || errors.Is(err, errStreamIncomplete) {
-		t.Fatal("unsafe public error")
-	}
+	testutil.True(t, found, "missing diagnostic")
+	testutil.False(t, strings.Contains(err.Error(), private) || errors.Is(err, errStreamIncomplete), "unsafe public error")
 }

@@ -12,6 +12,7 @@ import (
 	"orchids-api/internal/handler"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -56,9 +57,7 @@ func TestWarpMessagesAcceptsAnthropicEffortAndThinkingWithTools(t *testing.T) {
 		"metadata":      map[string]any{"user_id": "synthetic-user"},
 		"tools":         tools,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 
 	// The real /warp/v1/messages route must accept the Anthropic shape and
 	// return a 200 from the mock Warp upstream; no real model is contacted.
@@ -75,9 +74,7 @@ func TestWarpMessagesAcceptsAnthropicEffortAndThinkingWithTools(t *testing.T) {
 			Text string `json:"text"`
 		} `json:"content"`
 	}
-	if err := json.Unmarshal([]byte(out), &message); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal([]byte(out), &message))
 	if message.Model != warpRouteModel || message.StopReason != "end_turn" || len(message.Content) != 1 || message.Content[0].Text != warpRouteAnswer {
 		t.Fatalf("unexpected Anthropic response: %s", out)
 	}
@@ -102,22 +99,16 @@ func TestWarpMessagesAcceptsAnthropicEffortAndThinkingWithTools(t *testing.T) {
 	select {
 	case raw := <-stub.requests:
 		var request warpapi.Request
-		if err := proto.Unmarshal(raw, &request); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, proto.Unmarshal(raw, &request))
 		settings := request.GetSettings()
 		if got := settings.GetModelConfig().GetBase(); got != warpRouteModel || settings.GetModelConfig().HasCliAgent() || settings.GetModelConfig().HasCoding() || settings.GetModelConfig().HasPlanning() {
 			t.Fatalf("effort rewrote exact model or added a subagent: %q", got)
 		}
-		if settings.GetCustomModelProviders() != nil {
-			t.Fatal("no reasoning_effort provider may be configured")
-		}
+		testutil.False(t, settings.GetCustomModelProviders() != nil, "no reasoning_effort provider may be configured")
 		if settings.HasSupportsReasoningMessage() && settings.GetSupportsReasoningMessage() {
 			t.Fatal("reasoning-message capability must stay false")
 		}
-		if request.GetMetadata().GetConversationId() != "" {
-			t.Fatal("user_id metadata must not become an upstream conversation id")
-		}
+		testutil.False(t, request.GetMetadata().GetConversationId() != "", "user_id metadata must not become an upstream conversation id")
 		var declared int
 		for _, server := range request.GetMcpContext().GetServers() {
 			declared += len(server.GetTools())

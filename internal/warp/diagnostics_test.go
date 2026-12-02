@@ -15,6 +15,7 @@ import (
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"orchids-api/internal/debug"
 	apperrors "orchids-api/internal/errors"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -46,15 +47,11 @@ func TestGenerationStageErrorUsesOnlyFixedFields(t *testing.T) {
 			if cause != nil {
 				cause = fmt.Errorf("private-body-and-credential: %w", cause)
 				stage, category := generationParserFailure(cause)
-				if stage != tc.stage || category != tc.category {
-					t.Fatalf("wrapped parser sentinel not classified: %s %d", stage, category)
-				}
+				testutil.Falsef(t, stage != tc.stage || category != tc.category, "wrapped parser sentinel not classified: %s %d", stage, category)
 			}
 			err := generationStageError(tc.stage, 200, cause)
 			var app *apperrors.AppError
-			if !errors.As(err, &app) || app.HTTPStatus != 502 || app.Code != "warp_generation_failed" {
-				t.Fatalf("not a fixed 502: %v", err)
-			}
+			testutil.Falsef(t, !errors.As(err, &app) || app.HTTPStatus != 502 || app.Code != "warp_generation_failed", "not a fixed 502: %v", err)
 			if app.Message != "Warp generation failed at "+tc.stage+"; no automatic retry" || len(app.Details) != 3 || app.Details["stage"] != tc.stage || app.Details["upstream_http_status"] != 200 || app.Details["parser_category"] != tc.category {
 				t.Fatalf("wrong fixed diagnostics: %+v", app)
 			}
@@ -128,14 +125,10 @@ func TestGenerationDiagnosticsNeverCaptureWireOrCredentials(t *testing.T) {
 			ctx, capture := debug.WithCapture(context.Background(), "safe-request-id")
 			emitted := 0
 			err := client.SendRequestWithPayload(ctx, testRequest(), func(upstream.SSEMessage) { emitted++ }, nil)
-			if calls != 1 {
-				t.Fatalf("generation retried: %d calls", calls)
-			}
+			testutil.Falsef(t, calls != 1, "generation retried: %d calls", calls)
 			var public string
 			if tc.stage == "success" {
-				if err != nil || emitted != 2 || logs.Len() != 0 {
-					t.Fatalf("success not emitted cleanly: err=%v emitted=%d", err, emitted)
-				}
+				testutil.Falsef(t, err != nil || emitted != 2 || logs.Len() != 0, "success not emitted cleanly: err=%v emitted=%d", err, emitted)
 			} else {
 				var app *apperrors.AppError
 				if !errors.As(err, &app) || app.Details["stage"] != tc.stage || emitted != 0 {
@@ -157,9 +150,7 @@ func TestGenerationDiagnosticsNeverCaptureWireOrCredentials(t *testing.T) {
 			}
 			all := public + logs.String() + bundle.Sections[0].Payload
 			for _, forbidden := range []string{private, "private.invalid", "private-message-id", "Authorization", "Bearer ", "data:", "/ai/multi-agent", "What is a test?"} {
-				if strings.Contains(all, forbidden) {
-					t.Fatalf("private wire metadata escaped via diagnostics: %q", forbidden)
-				}
+				testutil.Falsef(t, strings.Contains(all, forbidden), "private wire metadata escaped via diagnostics: %q", forbidden)
 			}
 		})
 	}
@@ -181,9 +172,7 @@ func TestGenerationDiagnosticUsageContainsNumbersOnly(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(stream))}, nil
 	})}
 	ctx, capture := debug.WithCapture(context.Background(), "safe-request-id")
-	if err := client.SendRequestWithPayload(ctx, testRequest(), nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, client.SendRequestWithPayload(ctx, testRequest(), nil, nil))
 	bundle := capture.Bundle()
 	var diagnostic generationDiagnostic
 	if len(bundle.Sections) != 1 || json.Unmarshal([]byte(bundle.Sections[0].Payload), &diagnostic) != nil {
@@ -192,7 +181,5 @@ func TestGenerationDiagnosticUsageContainsNumbersOnly(t *testing.T) {
 	if len(diagnostic.Usage) != 2 || diagnostic.Usage["inputTokens"] != float64(17) || diagnostic.Usage["warpInferenceCredits"] != 0.25 {
 		t.Fatalf("wrong numeric usage: %+v", diagnostic.Usage)
 	}
-	if strings.Contains(bundle.Sections[0].Payload, "private") {
-		t.Fatal("usage identifiers or response content leaked")
-	}
+	testutil.False(t, strings.Contains(bundle.Sections[0].Payload, "private"), "usage identifiers or response content leaked")
 }

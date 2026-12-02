@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestUsageFromChatProjectsCacheDialects(t *testing.T) {
@@ -26,18 +28,14 @@ func TestUsageFromChatProjectsCacheDialects(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before, err := json.Marshal(tc.raw)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			for range 2 {
 				if got := UsageFromChat(tc.raw); !reflect.DeepEqual(got, tc.want) {
 					t.Fatalf("usage=%#v, want %#v", got, tc.want)
 				}
 			}
 			after, err := json.Marshal(tc.raw)
-			if err != nil || string(before) != string(after) {
-				t.Fatalf("input usage mutated: before=%s after=%s err=%v", before, after, err)
-			}
+			testutil.Falsef(t, err != nil || string(before) != string(after), "input usage mutated: before=%s after=%s err=%v", before, after, err)
 		})
 	}
 }
@@ -51,9 +49,7 @@ func TestMessagesStreamFinalUsageReplacesOpeningEstimate(t *testing.T) {
 	WriteStreamFromChatReader(w, CreateRequest{Model: "test"}, strings.NewReader(input), StreamOptions{})
 	got := completedStreamResponse(t, w.Body.String())["usage"]
 	want := map[string]any{"input_tokens": float64(27086), "output_tokens": float64(506), "total_tokens": float64(27592), "input_tokens_details": map[string]any{"cached_tokens": float64(26892)}, "cache_read_input_tokens": float64(26892), "cache_creation_input_tokens": float64(64)}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("final usage=%#v, want %#v", got, want)
-	}
+	testutil.Falsef(t, !reflect.DeepEqual(got, want), "final usage=%#v, want %#v", got, want)
 }
 
 func TestObjectFromChatDoesNotInventUsage(t *testing.T) {

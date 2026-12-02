@@ -71,8 +71,7 @@ func TestRelayForwardsCallerHistoryVerbatim(t *testing.T) {
 	}
 	body, _ := json.Marshal(ClaudeRequest{Model: "claude-3-5-sonnet", ConversationID: "relay-history", Messages: messages})
 	r := httptest.NewRequest(http.MethodPost, "/workbuddy/v1/messages", bytes.NewReader(body))
-	w := httptest.NewRecorder()
-	h.HandleMessages(w, r)
+	w := testutil.RecordResponse(r, h.HandleMessages)
 	testutil.Falsef(t, w.Code != 200 || len(client.requests) != 1, "status=%d body=%s calls=%d", w.Code, w.Body.String(), len(client.requests))
 	got := client.requests[0].Messages
 	testutil.Equal(t, len(got), len(messages))
@@ -90,8 +89,7 @@ func TestRelayIdempotencyKeyIsCallerScoped(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/workbuddy/v1/messages", strings.NewReader(`{"model":"claude-3-5-sonnet","messages":[{"role":"user","content":"Explain this example"}]}`))
 		r.Header.Set("X-API-Key", caller)
 		r.Header.Set("Idempotency-Key", "same-key")
-		w := httptest.NewRecorder()
-		h.HandleMessages(w, r)
+		w := testutil.RecordResponse(r, h.HandleMessages)
 		testutil.Equal(t, w.Code, 200)
 	}
 	testutil.Equal(t, len(client.requests), 2)
@@ -165,8 +163,7 @@ func TestRelayIdenticalInflightRequestsBothReachUpstream(t *testing.T) {
 		go func() {
 			r := httptest.NewRequest(http.MethodPost, "/workbuddy/v1/messages", strings.NewReader(`{"model":"claude-3-5-sonnet","messages":[{"role":"user","content":"Explain the same example"}]}`))
 			r.Header.Set("Idempotency-Key", "same-inflight-key")
-			w := httptest.NewRecorder()
-			h.HandleMessages(w, r)
+			w := testutil.RecordResponse(r, h.HandleMessages)
 			finished <- w
 		}()
 	}

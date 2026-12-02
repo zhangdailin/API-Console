@@ -96,21 +96,15 @@ func TestRedisCountBatchDeduplicatesAndPreservesCallerOrder(t *testing.T) {
 	client.AddHook(hook)
 	tracker := NewRedisConnTracker(client, "dedup:")
 	defer tracker.Close()
-	if err := client.Ping(context.Background()).Err(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, client.Ping(context.Background()).Err())
 	ids := []int64{2, 1, 2, 1}
 	before := hook.commands.Load()
 	got := tracker.GetCounts(ids)
-	if got[1] != 0 || got[2] != 0 || len(got) != 2 {
-		t.Fatalf("counts: %v", got)
-	}
+	testutil.Falsef(t, got[1] != 0 || got[2] != 0 || len(got) != 2, "counts: %v", got)
 	if n := hook.commands.Load() - before; n != 4 {
 		t.Fatalf("got %d Redis commands, want two per distinct account", n)
 	}
-	if ids[0] != 2 || ids[1] != 1 || ids[2] != 2 || ids[3] != 1 {
-		t.Fatalf("mutated caller IDs: %v", ids)
-	}
+	testutil.Falsef(t, ids[0] != 2 || ids[1] != 1 || ids[2] != 2 || ids[3] != 1, "mutated caller IDs: %v", ids)
 	before = hook.commands.Load()
 	tracker.GetCounts([]int64{1, 2})
 	if n := hook.commands.Load() - before; n != 0 {

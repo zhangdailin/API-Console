@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 // Reproduce the real tools[7] rejection, then exercise both response formats
@@ -32,22 +33,14 @@ func TestCodexNamespaceBridgeRoundTrip(t *testing.T) {
 					bridge := ResponsesBridgeHandler(func(w http.ResponseWriter, r *http.Request) {
 						calls++
 						var req map[string]any
-						if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-							t.Fatal(err)
-						}
+						testutil.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 						defs := InterfaceMaps(req["tools"])
-						if len(defs) != 9 {
-							t.Fatalf("tools=%v", defs)
-						}
+						testutil.Falsef(t, len(defs) != 9, "tools=%v", defs)
 						first := defs[7]["function"].(map[string]any)["name"].(string)
 						second := defs[8]["function"].(map[string]any)["name"].(string)
-						if first == second {
-							t.Fatal("namespaces collided")
-						}
+						testutil.False(t, first == second, "namespaces collided")
 						choice := req["tool_choice"].(map[string]any)["function"].(map[string]any)
-						if choice["name"] != first {
-							t.Fatalf("choice=%v", choice)
-						}
+						testutil.Falsef(t, choice["name"] != first, "choice=%v", choice)
 						if calls == 2 {
 							messages := InterfaceMaps(req["messages"])
 							toolCall := InterfaceMaps(messages[0]["tool_calls"])[0]
@@ -96,9 +89,7 @@ func TestCodexNamespaceBridgeRoundTrip(t *testing.T) {
 								}
 								return nil
 							})
-							if err != nil {
-								t.Fatal(err)
-							}
+							testutil.NoError(t, err)
 						}
 						out := InterfaceMaps(response["output"])
 						if len(out) != 2 || out[0]["namespace"] != "files" || out[1]["namespace"] != "remote" || out[0]["name"] != "read" || out[0]["arguments"] != `{"path":"a"}` {
@@ -110,9 +101,7 @@ func TestCodexNamespaceBridgeRoundTrip(t *testing.T) {
 						}
 						payload["input"] = []any{out[0], map[string]any{"type": "function_call_output", "call_id": "call_a", "output": "found"}, map[string]any{"role": "user", "content": "continue"}}
 					}
-					if calls != 2 {
-						t.Fatalf("upstream calls=%d", calls)
-					}
+					testutil.Falsef(t, calls != 2, "upstream calls=%d", calls)
 				})
 			}
 		}
@@ -122,9 +111,7 @@ func TestCodexNamespaceBridgeRoundTrip(t *testing.T) {
 func TestNamespaceAdaptationPreservesEvidenceAndRejectsMalformedTools(t *testing.T) {
 	parse := func(body string) CreateRequest {
 		var req CreateRequest
-		if err := json.Unmarshal([]byte(body), &req); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, json.Unmarshal([]byte(body), &req))
 		return req
 	}
 	valid := `{"tools":[{"type":"namespace","name":"files","tools":[{"type":"function","name":"read","strict":true,"parameters":{"type":"object","anyOf":[{"required":["count"]}],"properties":{"count":{"type":"integer"}}}}]}],"input":[{"type":"function_call","name":"read","namespace":"files","call_id":"c","arguments":"{\"count\":1000.0}"}]}`
@@ -132,31 +119,21 @@ func TestNamespaceAdaptationPreservesEvidenceAndRejectsMalformedTools(t *testing
 	original := req
 	before, _ := json.Marshal(req)
 	aliases, err := NormalizeBridgedNamespaces(&req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	input := InterfaceMaps(req.Input)[0]
 	if input["arguments"] != `{"count":1000.0}` || input["call_id"] != "c" || input["namespace"] != nil {
 		t.Fatalf("history changed: %v", input)
 	}
 	schema, _ := json.Marshal(req.Tools[0]["parameters"])
 	originalSchema, _ := json.Marshal(InterfaceMaps(original.Tools[0]["tools"])[0]["parameters"])
-	if string(schema) != string(originalSchema) || req.Tools[0]["strict"] != true {
-		t.Fatal("schema or strict flag changed")
-	}
+	testutil.False(t, string(schema) != string(originalSchema) || req.Tools[0]["strict"] != true, "schema or strict flag changed")
 	originalAfter, _ := json.Marshal(original)
-	if string(before) != string(originalAfter) {
-		t.Fatal("caller-owned request was mutated")
-	}
+	testutil.False(t, string(before) != string(originalAfter), "caller-owned request was mutated")
 	// The normalizer must not mutate aliased caller-owned objects.
 	originalInput, _ := json.Marshal(original.Input)
-	if !strings.Contains(string(originalInput), `"namespace":"files"`) {
-		t.Fatal("caller input was mutated")
-	}
+	testutil.True(t, strings.Contains(string(originalInput), `"namespace":"files"`), "caller input was mutated")
 	aliases.RestoreItem(input)
-	if input["namespace"] != "files" || input["name"] != "read" {
-		t.Fatalf("roundtrip=%v", input)
-	}
+	testutil.Falsef(t, input["namespace"] != "files" || input["name"] != "read", "roundtrip=%v", input)
 
 	for _, body := range []string{
 		`{"tools":[{"type":"namespace","name":"n","tools":[null]}]}`,

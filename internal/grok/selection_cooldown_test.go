@@ -11,6 +11,7 @@ import (
 	"orchids-api/internal/grok/grokbase"
 	"orchids-api/internal/grok/ratelimit"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestCLISelectionSkipsSharedCooldownBeforeAttempt(t *testing.T) {
@@ -30,20 +31,16 @@ func TestCLISelectionSkipsSharedCooldownBeforeAttempt(t *testing.T) {
 						acc.TeamID = t.Name() + "-healthy"
 					}
 					acc.GrokModels, acc.GrokModelsSyncedAt = []string{"grok-4.7", "grok-4.6"}, time.Now()
-					if err := h.lb.Store.CreateAccount(ctx, &acc); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, h.lb.Store.CreateAccount(ctx, &acc))
 					accounts = append(accounts, &acc)
 				}
 				ratelimit.Cooldowns.Note(scope, ProviderBuild+":team:"+accounts[0].TeamID, target, time.Minute)
 				for _, acc := range accounts[:3] {
 					// An existing session must not return to a sibling whose status
 					// is still healthy while its team is already throttled.
-					h.bindAffinity(ctx, ProviderBuild, acc.ID)
+					h.affinity.Bind(ctx, h.affinityStore(), ProviderBuild, acc.ID)
 					sess, err := h.openCLIAccountSession(ctx, nil, "grok-4.7")
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					sess.Close()
 					if sess.acc.ID != accounts[3].ID {
 						t.Fatalf("selected cooling sibling %d instead of healthy account %d", sess.acc.ID, accounts[3].ID)
@@ -77,9 +74,7 @@ func TestCLISelectionUsesAccountIdentityWithoutTeam(t *testing.T) {
 	acc.ID, acc.TeamID = 0, ""
 	acc.GrokModels, acc.GrokModelsSyncedAt = []string{"grok-4.7"}, time.Now()
 	ctx := context.Background()
-	if err := h.lb.Store.CreateAccount(ctx, acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, h.lb.Store.CreateAccount(ctx, acc))
 	identity := fmt.Sprintf("%s:account:%d", ProviderBuild, acc.ID)
 	previous := ratelimit.Cooldowns
 	ratelimit.Cooldowns = ratelimit.NewRegistry()

@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"orchids-api/internal/warpproto"
 	"testing"
 )
 
@@ -26,13 +27,13 @@ func TestMinimalGenerationRequiresExplicitObservedModelAndPermission(t *testing.
 
 func TestReportedBudgetIsNotPretendedPrechargeEnforcement(t *testing.T) {
 	a, b := 0.25, 0.10
-	if checkReportedBudget(probeUsage{}, 1) == nil {
+	if checkReportedBudget(warpproto.Measurement{}, 1) == nil {
 		t.Fatal("missing bill accepted as zero")
 	}
-	if checkReportedBudget(probeUsage{InferenceCredits: &a}, 1) == nil {
+	if checkReportedBudget(warpproto.Measurement{InferenceCredits: &a}, 1) == nil {
 		t.Fatal("partial bill accepted")
 	}
-	usage := probeUsage{InferenceCredits: &a, PlatformCredits: &b}
+	usage := warpproto.Measurement{InferenceCredits: &a, PlatformCredits: &b}
 	if checkReportedBudget(usage, 0.30) == nil {
 		t.Fatal("over-budget observation accepted")
 	}

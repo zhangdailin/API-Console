@@ -32,13 +32,9 @@ func TestRunIndexed(t *testing.T) {
 			return nil
 		})
 		for index, count := range seen {
-			if count != 1 {
-				t.Fatalf("index %d ran %d times", index, count)
-			}
+			testutil.Falsef(t, count != 1, "index %d ran %d times", index, count)
 		}
-		if peak.Load() > int32(workers) {
-			t.Fatal("concurrency limit exceeded")
-		}
+		testutil.False(t, peak.Load() > int32(workers), "concurrency limit exceeded")
 		for index, err := range errs {
 			switch index {
 			case 3:
@@ -50,15 +46,11 @@ func TestRunIndexed(t *testing.T) {
 					t.Fatal(err)
 				}
 			default:
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 			}
 		}
 	}
-	if RunIndexed(0, 4, func(int) error { t.Fatal("empty task executed"); return nil }) != nil {
-		t.Fatal("empty result")
-	}
+	testutil.False(t, RunIndexed(0, 4, func(int) error { t.Fatal("empty task executed"); return nil }) != nil, "empty result")
 }
 
 func TestSleepWithContext(t *testing.T) {

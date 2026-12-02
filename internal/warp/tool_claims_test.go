@@ -12,6 +12,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func toolClaimContext(t *testing.T, id int64, key string) context.Context {
@@ -23,9 +24,7 @@ func toolClaimContext(t *testing.T, id int64, key string) context.Context {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Authorization", "Bearer "+key)
 	handler(httptest.NewRecorder(), r)
-	if ctx == nil {
-		t.Fatal("synthetic API key authentication failed")
-	}
+	testutil.False(t, ctx == nil, "synthetic API key authentication failed")
 	return ctx
 }
 
@@ -36,9 +35,7 @@ func toolClaimRedisStore(t *testing.T, mini *miniredis.Miniredis) *bindingStore 
 		RedisAddr: mini.Addr(), RedisPrefix: prefix,
 		CredentialEncryptionKey: []byte("01234567890123456789012345678901"),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	b := newBindingStore()
 	b.redis, b.keyBase = redisBindings{store: s}, prefix
@@ -93,9 +90,7 @@ func TestToolClaimsConcurrentDuplicateAcrossRedisClients(t *testing.T) {
 			winners++
 		}
 	}
-	if winners != 1 {
-		t.Fatalf("duplicate claims had %d winners, want exactly one", winners)
-	}
+	testutil.Falsef(t, winners != 1, "duplicate claims had %d winners, want exactly one", winners)
 }
 
 func TestToolClaimsConcurrentDistinctResultsAcrossRedisClients(t *testing.T) {
@@ -123,9 +118,7 @@ func TestToolClaimsConcurrentDistinctResultsAcrossRedisClients(t *testing.T) {
 			winners++
 		}
 	}
-	if winners != contenders {
-		t.Fatalf("distinct claims had %d winners, want %d", winners, contenders)
-	}
+	testutil.Falsef(t, winners != contenders, "distinct claims had %d winners, want %d", winners, contenders)
 }
 
 func TestToolClaimsRedisSurviveBindingStoreRestart(t *testing.T) {
@@ -133,12 +126,8 @@ func TestToolClaimsRedisSurviveBindingStoreRestart(t *testing.T) {
 	ctx := toolClaimContext(t, 1, "synthetic-tool-owner")
 	first := toolClaimRedisStore(t, mini)
 	binding := callBinding{ConversationID: "conversation"}
-	if err := first.claimToolTurn(ctx, 7, "model-a", []string{"call-1"}, binding); err != nil {
-		t.Fatal(err)
-	}
-	if err := first.redis.(redisBindings).store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, first.claimToolTurn(ctx, 7, "model-a", []string{"call-1"}, binding))
+	testutil.NoError(t, first.redis.(redisBindings).store.Close())
 	restarted := toolClaimRedisStore(t, mini)
 	if err := restarted.claimToolTurn(ctx, 7, "model-a", []string{"call-1"}, binding); err == nil {
 		t.Fatal("a fresh binding store replayed a persisted claim")
@@ -186,9 +175,7 @@ func TestToolClaimsExpiry(t *testing.T) {
 	binding := callBinding{ConversationID: "conversation"}
 	t.Run("local", func(t *testing.T) {
 		b := newBindingStore()
-		if err := b.claimToolTurn(ctx, 7, "model-a", []string{"call-1"}, binding); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, b.claimToolTurn(ctx, 7, "model-a", []string{"call-1"}, binding))
 		b.mu.Lock()
 		for key := range b.claims {
 			b.claims[key] = time.Now().Add(-time.Second)
@@ -202,9 +189,7 @@ func TestToolClaimsExpiry(t *testing.T) {
 		mini := miniredis.RunT(t)
 		b := toolClaimRedisStore(t, mini)
 		for round := 0; round < 20; round++ {
-			if err := b.claimToolTurn(ctx, 7, "model-a", []string{fmt.Sprintf("call-%d", round)}, binding); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, b.claimToolTurn(ctx, 7, "model-a", []string{fmt.Sprintf("call-%d", round)}, binding))
 		}
 		for _, key := range mini.Keys() {
 			if ttl := mini.TTL(key); ttl != bindingTTL {
@@ -249,13 +234,9 @@ func TestToolClaimsLocalScopedBindingHasNoRoundLimit(t *testing.T) {
 			t.Fatalf("failed to save authoritative binding at round %d", round)
 		}
 		binding, ok := b.lookupScoped(ctx, 7, "model-a", []string{id})
-		if !ok {
-			t.Fatalf("failed to restore authoritative binding at round %d", round)
-		}
+		testutil.Falsef(t, !ok, "failed to restore authoritative binding at round %d", round)
 		err := b.claimToolTurn(ctx, 7, "model-a", []string{id}, binding)
-		if err != nil {
-			t.Fatalf("claim at authoritative round %d failed: %v", round, err)
-		}
+		testutil.Falsef(t, err != nil, "claim at authoritative round %d failed: %v", round, err)
 	}
 }
 

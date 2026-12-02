@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestNormalizeNativeReasoningHistoryDoesNotMutateProofOrCaller(t *testing.T) {
@@ -14,13 +16,9 @@ func TestNormalizeNativeReasoningHistoryDoesNotMutateProofOrCaller(t *testing.T)
 	}
 	input := payload["input"]
 	before, _ := json.Marshal(input)
-	if err := normalizeBuildResponsesPayload(payload); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, normalizeBuildResponsesPayload(payload))
 	after, _ := json.Marshal(input)
-	if string(before) != string(after) {
-		t.Fatal("caller input mutated")
-	}
+	testutil.False(t, string(before) != string(after), "caller input mutated")
 	items := payload["input"].([]any)
 	reason := items[0].(map[string]any)
 	if reason["encrypted_content"] != "Exact+/Proof==" || reason["id"] != "r1" {
@@ -31,13 +29,9 @@ func TestNormalizeNativeReasoningHistoryDoesNotMutateProofOrCaller(t *testing.T)
 			t.Fatalf("output-only field survived: %s", key)
 		}
 	}
-	if !reflect.DeepEqual(items[1:], input.([]any)[1:]) {
-		t.Fatal("tool arguments or compaction changed")
-	}
+	testutil.True(t, reflect.DeepEqual(items[1:], input.([]any)[1:]), "tool arguments or compaction changed")
 	part := reason["summary"].([]any)[0].(map[string]any)
-	if part["text"] != " Plan\n" {
-		t.Fatal("summary text rewritten")
-	}
+	testutil.False(t, part["text"] != " Plan\n", "summary text rewritten")
 }
 
 func TestReasoningRecoveryLabelsHistoricalAnalysis(t *testing.T) {
@@ -45,17 +39,13 @@ func TestReasoningRecoveryLabelsHistoricalAnalysis(t *testing.T) {
 		map[string]any{"type": "reasoning", "encrypted_content": "bad-proof", "summary": []any{map[string]any{"text": "private plan"}}},
 		map[string]any{"type": "compaction", "encrypted_content": "client-proof"},
 	}}
-	if !stripInjectedReasoningReplay(payload) {
-		t.Fatal("recovery did not remove bad proof")
-	}
+	testutil.True(t, stripInjectedReasoningReplay(payload), "recovery did not remove bad proof")
 	items := payload["input"].([]any)
 	text, ok := items[0].(map[string]any)["content"].(string)
 	if !ok || text != "Prior model reasoning summary:\nprivate plan" {
 		t.Fatalf("unlabelled history: %v", items[0])
 	}
-	if items[1].(map[string]any)["encrypted_content"] != "client-proof" {
-		t.Fatal("compaction proof changed")
-	}
+	testutil.False(t, items[1].(map[string]any)["encrypted_content"] != "client-proof", "compaction proof changed")
 	var summaryOnly map[string]any
 	_ = json.Unmarshal([]byte(`{"input":[{"type":"reasoning","content":null,"summary":[{"type":"summary_text","text":"private plan"}]}]}`), &summaryOnly)
 	normalizeBuildReasoningInput(summaryOnly)

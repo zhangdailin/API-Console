@@ -32,7 +32,7 @@
     running: false,
     startAt: 0,
     elapsedTimer: null,
-    currentPreviewItem: null,
+    currentPreview: null,
     previewCount: 0,
     pollTimer: null,
     objectURLs: new Set(),
@@ -2499,7 +2499,7 @@
   function resetVideoOutput(keepPreview) {
     const stage = document.getElementById("videoStage");
     const empty = document.getElementById("videoEmpty");
-    videoState.currentPreviewItem = null;
+    videoState.currentPreview = null;
     setVideoProgress(0);
     setVideoIndeterminate(false);
     if (!keepPreview) {
@@ -2548,80 +2548,42 @@
     }
   }
 
-  function initVideoPreviewSlot() {
+  function createVideoPreview() {
     const stage = document.getElementById("videoStage");
-    if (!stage) return;
-    videoState.previewCount += 1;
-    const item = make("div", "video-item is-pending");
-    item.dataset.index = String(videoState.previewCount);
-
-    const header = make("div", "video-item-bar");
-
-    const title = make("div", "video-item-title", `Video #${videoState.previewCount}`);
-
-    const actions = make("div", "video-item-actions");
-
-    const openBtn = make("a", "btn btn-outline video-open hidden");
-    openBtn.target = "_blank";
-    openBtn.rel = "noopener";
-    openBtn.textContent = "打开";
-
-    const downloadBtn = document.createElement("button");
-    downloadBtn.type = "button";
-    downloadBtn.className = "btn btn-outline video-download";
-    downloadBtn.textContent = "下载";
-    downloadBtn.disabled = true;
-
-    attach(actions, [openBtn, downloadBtn]);
-    attach(header, [title, actions]);
-
-    const body = make("div", "video-item-body");
-    body.innerHTML = `<div class="video-item-placeholder">${t("video.generatingPlaceholder")}</div>`;
-
+    if (!stage) return null;
+    const index = ++videoState.previewCount;
+    const title = make("div", "video-item-title", `Video #${index}`);
+    const open = Object.assign(make("a", "btn btn-outline video-open hidden", "打开"), {
+      target: "_blank", rel: "noopener",
+    });
+    const download = Object.assign(make("button", "btn btn-outline video-download", "下载"), {
+      type: "button", disabled: true,
+    });
     const link = make("div", "video-item-link");
-
-    attach(item, [header, body, link]);
+    const body = attach(make("div", "video-item-body"), [
+      make("div", "video-item-placeholder", t("video.generatingPlaceholder")),
+    ]);
+    const bar = attach(make("div", "video-item-bar"), [
+      title, attach(make("div", "video-item-actions"), [open, download]),
+    ]);
+    const item = attach(make("div", "video-item is-pending"), [bar, body, link]);
     stage.appendChild(item);
     stage.classList.remove("hidden");
-    const empty = document.getElementById("videoEmpty");
-    if (empty) empty.classList.add("hidden");
-    videoState.currentPreviewItem = item;
-  }
-
-  function ensureVideoPreviewSlot() {
-    if (!videoState.currentPreviewItem) {
-      initVideoPreviewSlot();
-    }
-    return videoState.currentPreviewItem;
-  }
-
-  function updateVideoItemLinks(item, url) {
-    if (!item) return;
-    const openBtn = item.querySelector(".video-open");
-    const downloadBtn = item.querySelector(".video-download");
-    const link = item.querySelector(".video-item-link");
-    const safeUrl = normalizeVideoURL(url);
-    item.dataset.url = safeUrl;
-    if (link) {
-      link.textContent = safeUrl;
-      link.classList.toggle("has-url", !!safeUrl);
-    }
-    if (openBtn) {
-      if (safeUrl) {
-        openBtn.href = safeUrl;
-        openBtn.classList.remove("hidden");
-      } else {
-        openBtn.classList.add("hidden");
-        openBtn.removeAttribute("href");
+    document.getElementById("videoEmpty")?.classList.add("hidden");
+    download.addEventListener("click", async () => {
+      if (!link.textContent) return;
+      try {
+        const url = await fetchVideoBlobURL(link.textContent);
+        const anchor = Object.assign(make("a"), { href: url, download: `grok_video_${index}.mp4` });
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        revokeVideoObjectURL(url);
+      } catch (err) {
+        showToast(t("video.downloadFailed"), "error");
       }
-    }
-    if (downloadBtn) {
-      downloadBtn.dataset.url = safeUrl;
-      downloadBtn.disabled = !safeUrl;
-    }
-    if (safeUrl) {
-      item.classList.remove("is-pending");
-    }
+    });
+    return videoState.currentPreview = { item, body, link, open, download, objectURL: "" };
   }
 
   async function fetchVideoBlobURL(url) {
@@ -2636,21 +2598,23 @@
   }
 
   async function renderVideoFromUrl(url) {
-    const container = ensureVideoPreviewSlot();
-    if (!container) return;
-    const body = container.querySelector(".video-item-body");
-    if (!body) return;
+    const preview = videoState.currentPreview || createVideoPreview();
+    if (!preview) return;
     const sourceUrl = normalizeVideoURL(url);
-    const previousObjectURL = container.dataset.objectUrl || "";
     const objectURL = await fetchVideoBlobURL(sourceUrl);
-    revokeVideoObjectURL(previousObjectURL);
-    container.dataset.objectUrl = objectURL;
-    const video = document.createElement("video");
-    video.controls = true;
-    video.preload = "metadata";
-    video.src = objectURL;
-    body.replaceChildren(video);
-    updateVideoItemLinks(container, sourceUrl);
+    revokeVideoObjectURL(preview.objectURL);
+    preview.objectURL = objectURL;
+    preview.body.replaceChildren(Object.assign(make("video"), { controls: true, preload: "metadata", src: objectURL }));
+    preview.link.textContent = sourceUrl;
+    preview.link.classList.toggle("has-url", !!sourceUrl);
+    preview.open.classList.toggle("hidden", !sourceUrl);
+    if (sourceUrl) {
+      preview.open.href = sourceUrl;
+      preview.item.classList.remove("is-pending");
+    } else {
+      preview.open.removeAttribute("href");
+    }
+    preview.download.disabled = !sourceUrl;
   }
 
   async function stageMediaFile(file, expectedKind) {
@@ -2806,7 +2770,7 @@
     };
     updateVideoMeta();
     resetVideoOutput(true);
-    initVideoPreviewSlot();
+    createVideoPreview();
     setVideoButtons(true);
     const startBtn = document.getElementById("videoStartBtn");
     if (startBtn) startBtn.disabled = true;
@@ -2945,29 +2909,6 @@
     listen("videoClearBtn", "click", () => {
       resetVideoOutput();
       setVideoStatus(t("common.idle"));
-    });
-    document.getElementById("videoStage")?.addEventListener("click", async (event) => {
-      const videoStage = event.currentTarget;
-      const target = event.target.closest(".video-download");
-      if (!target || !videoStage.contains(target)) return;
-      event.preventDefault();
-      const item = target.closest(".video-item");
-      if (!item) return;
-      const url = item.dataset.url || target.dataset.url || "";
-      if (!url) return;
-      try {
-        const blobUrl = await fetchVideoBlobURL(url);
-        const anchor = document.createElement("a");
-        anchor.href = blobUrl;
-        const index = item.dataset.index || "";
-        anchor.download = index ? `grok_video_${index}.mp4` : "grok_video.mp4";
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        revokeVideoObjectURL(blobUrl);
-      } catch (err) {
-        showToast(t("video.downloadFailed"), "error");
-      }
     });
     listen("videoPrompt", "keydown", (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {

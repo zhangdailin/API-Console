@@ -18,15 +18,14 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	"orchids-api/internal/testutil"
 )
 
 func TestOptimizationPayloadCloneSharesStringsAndIsolatesContainers(t *testing.T) {
 	text := strings.Repeat("history", 1<<17)
 	original := map[string]any{"input": []any{map[string]any{"content": text}}, "tools": []map[string]any{{"name": "lookup", "parameters": map[string]any{"type": "object"}}}, "include": []string{"reasoning.encrypted_content"}, "reasoning": map[string]any{"effort": "high"}, "large_id": uint64(9007199254740993)}
 	copy, err := cloneBuildPayload(original)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	copy["input"].([]any)[0].(map[string]any)["content"] = "changed"
 	copy["tools"].([]any)[0].(map[string]any)["parameters"].(map[string]any)["type"] = "changed"
 	copy["include"].([]any)[0] = "changed"
@@ -34,9 +33,7 @@ func TestOptimizationPayloadCloneSharesStringsAndIsolatesContainers(t *testing.T
 	if original["input"].([]any)[0].(map[string]any)["content"] != text || original["tools"].([]map[string]any)[0]["parameters"].(map[string]any)["type"] != "object" || original["include"].([]string)[0] != "reasoning.encrypted_content" || original["reasoning"].(map[string]any)["effort"] != "high" {
 		t.Fatal("copy mutated immutable history")
 	}
-	if copy["large_id"] != original["large_id"] {
-		t.Fatal("integer precision lost")
-	}
+	testutil.False(t, copy["large_id"] != original["large_id"], "integer precision lost")
 	for _, bad := range []any{math.NaN(), math.Inf(1), json.Number("bad"), make(chan int)} {
 		if _, err := cloneBuildPayload(map[string]any{"bad": bad}); err == nil {
 			t.Fatal("invalid JSON accepted")
@@ -65,31 +62,21 @@ func TestOptimizationSessionsOwnAccountCollections(t *testing.T) {
 	acc.GrokModelsSyncedAt = time.Now()
 	acc.ModelCooldowns = map[string]time.Time{"other": time.Now().Add(time.Hour)}
 	ctx := context.Background()
-	if err := h.lb.Store.CreateAccount(ctx, acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, h.lb.Store.CreateAccount(ctx, acc))
 	first, err := h.openCLIAccountSession(ctx, nil, "grok-4.7")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer first.Close()
 	second, err := h.openCLIAccountSession(ctx, nil, "grok-4.7")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer second.Close()
-	if first.acc == second.acc {
-		t.Fatal("sessions share mutable account")
-	}
+	testutil.False(t, first.acc == second.acc, "sessions share mutable account")
 	first.acc.ModelCooldowns["grok-4.7"] = time.Now().Add(time.Hour)
 	first.acc.GrokModels[0] = "changed"
 	if second.acc.GrokModels[0] != "grok-4.7" || !second.acc.ModelCooldowns["grok-4.7"].IsZero() {
 		t.Fatal("sessions share account collections")
 	}
 	next, err := h.openCLIAccountSession(ctx, nil, "grok-4.7")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	next.Close()
 }
 
@@ -139,26 +126,18 @@ func TestOptimizationCooldownBatchDeduplicatesAndCancels(t *testing.T) {
 	for i := range 23 {
 		queries = append(queries, cooldownQueries(context.Background(), &store.Account{ID: int64(i + 1), TeamID: teamID}, "grok-4.7")...)
 	}
-	if err := snapshot.Prepare(context.Background(), queries); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, snapshot.Prepare(context.Background(), queries))
 	if hook.pipelines.Load() != 1 || hook.commands.Load() != 4 {
 		t.Fatalf("not batched/deduplicated: pipelines=%d commands=%d", hook.pipelines.Load(), hook.commands.Load())
 	}
-	if err := snapshot.Prepare(context.Background(), queries); err != nil {
-		t.Fatal(err)
-	}
-	if hook.pipelines.Load() != 1 {
-		t.Fatal("fallback repeated selection queries")
-	}
+	testutil.NoError(t, snapshot.Prepare(context.Background(), queries))
+	testutil.False(t, hook.pipelines.Load() != 1, "fallback repeated selection queries")
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := scopedRateLimitCooldown(canceled, ProviderBuild, "token", "grok-4.7"); err != context.Canceled {
 		t.Fatalf("cancellation lost: %v", err)
 	}
-	if hook.pipelines.Load() != 1 || hook.commands.Load() != 4 {
-		t.Fatal("canceled request performed Redis IO")
-	}
+	testutil.False(t, hook.pipelines.Load() != 1 || hook.commands.Load() != 4, "canceled request performed Redis IO")
 	if err := cooldownError(snapshot.Check(context.Background(), queries)); err != nil {
 		t.Fatalf("negative snapshot was not clear: %v", err)
 	}
@@ -201,16 +180,12 @@ func TestOptimizationAccountSelectionUsesOneCooldownPipeline(t *testing.T) {
 		acc.TeamID = fmt.Sprintf("%s-%d", t.Name(), i)
 		acc.GrokModels = []string{"grok-4.7"}
 		acc.GrokModelsSyncedAt = time.Now()
-		if err := h.lb.Store.CreateAccount(ctx, acc); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, h.lb.Store.CreateAccount(ctx, acc))
 	}
 	hook := &cooldownIOHook{}
 	h.lb.Store.RedisClient().AddHook(hook)
 	session, err := h.openCLIAccountSession(ctx, nil, "grok-4.7")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	session.Close()
 	if hook.pipelines.Load() != 1 || hook.commands.Load() != 92 {
 		t.Fatalf("account scan not batched: pipelines=%d pttl=%d", hook.pipelines.Load(), hook.commands.Load())
@@ -220,7 +195,5 @@ func TestOptimizationAccountSelectionUsesOneCooldownPipeline(t *testing.T) {
 	if _, err := h.openCLIAccountSession(canceled, nil, "grok-4.7"); err != context.Canceled {
 		t.Fatalf("selection ignored cancellation: %v", err)
 	}
-	if hook.pipelines.Load() != 1 || hook.commands.Load() != 92 {
-		t.Fatal("canceled selection performed cooldown reads")
-	}
+	testutil.False(t, hook.pipelines.Load() != 1 || hook.commands.Load() != 92, "canceled selection performed cooldown reads")
 }

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestCheckCooldownAndRecovery(t *testing.T) {
@@ -36,18 +38,12 @@ func TestCheckCooldownAndRecovery(t *testing.T) {
 		t.Fatalf("failed to recover: %+v", recovered)
 	}
 	m.Check(context.Background(), true)
-	if f.calls != 2 {
-		t.Fatal("force bypassed the successful-check cooldown")
-	}
+	testutil.False(t, f.calls != 2, "force bypassed the successful-check cooldown")
 	now = now.Add(time.Minute)
 	m.Check(context.Background(), false)
-	if f.calls != 2 {
-		t.Fatal("normal check bypassed the successful cache")
-	}
+	testutil.False(t, f.calls != 2, "normal check bypassed the successful cache")
 	m.Check(context.Background(), true)
-	if f.calls != 3 {
-		t.Fatal("force did not refresh after the cooldown")
-	}
+	testutil.False(t, f.calls != 3, "force did not refresh after the cooldown")
 }
 
 func TestCheckFailuresBackOffAndNeverRefreshStaleData(t *testing.T) {
@@ -64,14 +60,10 @@ func TestCheckFailuresBackOffAndNeverRefreshStaleData(t *testing.T) {
 		if got.NextCheckAt == nil || !got.NextCheckAt.Equal(now.Add(delay*time.Minute)) || !got.CheckedAt.Equal(checked) || got.Warning != "offline" {
 			t.Fatalf("failure %d: %+v", i, got)
 		}
-		if got.Available != now.Before(checked.Add(checkCacheTTL)) {
-			t.Fatalf("stale cache availability was incorrect: %+v", got)
-		}
+		testutil.Falsef(t, got.Available != now.Before(checked.Add(checkCacheTTL)), "stale cache availability was incorrect: %+v", got)
 		calls := f.calls
 		m.Check(context.Background(), true)
-		if f.calls != calls {
-			t.Fatal("force bypassed failure backoff")
-		}
+		testutil.False(t, f.calls != calls, "force bypassed failure backoff")
 		now = *got.NextCheckAt
 	}
 }
@@ -98,9 +90,7 @@ func TestCheckHTTPPreservesFailureAndRetryDeadline(t *testing.T) {
 		w := httptest.NewRecorder()
 		m.HandleCheck(w, httptest.NewRequest("GET", "/api/system/check-updates?force=true", nil))
 		var got Check
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
 		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || got.Available || got.ErrorCode != "github_forbidden" || got.NextCheckAt == nil || got.Warning == "" {
 			t.Fatalf("unexpected check response: %+v", got)
 		}
@@ -128,16 +118,12 @@ func TestCancelledChecksDoNotPoisonSharedFailureState(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	m.Check(ctx, true)
-	if f.calls != 0 || m.checkError != nil || !m.nextCheckAt.IsZero() {
-		t.Fatal("already-cancelled caller made or cached an attempt")
-	}
+	testutil.False(t, f.calls != 0 || m.checkError != nil || !m.nextCheckAt.IsZero(), "already-cancelled caller made or cached an attempt")
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
 	m.Source = &cancellableSource{fixtureSource: f, cancel: cancel}
 	m.Check(ctx, true)
-	if m.checkError != nil || m.checkFailures != 0 {
-		t.Fatal("caller cancellation poisoned shared errors")
-	}
+	testutil.False(t, m.checkError != nil || m.checkFailures != 0, "caller cancellation poisoned shared errors")
 	m.Source = f
 	got := m.Check(context.Background(), true)
 	if got.Available || got.Warning == "" || got.NextCheckAt == nil || f.calls != 0 {

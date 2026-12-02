@@ -14,6 +14,7 @@ import (
 
 	"orchids-api/internal/chatwire"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 const freeUsageRejectionFixture = `{"code":"subscription:free-usage-exhausted","error":"You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window; tokens (actual/limit): 609544/600000."}`
@@ -85,7 +86,7 @@ func TestHostedToolFreeUsageRejectionSwitchesWithinBudget(t *testing.T) {
 					cfg.AccountSwitchCount = 1
 				}
 				h.SetConfig(cfg)
-				ctx := WithRequestModel(context.Background(), "grok-4.7")
+				ctx := requestModel.With(context.Background(), "grok-4.7")
 				for i := range 3 {
 					if mode == "no spare" && i > 0 {
 						break
@@ -96,14 +97,10 @@ func TestHostedToolFreeUsageRejectionSwitchesWithinBudget(t *testing.T) {
 					acc.TeamID = fmt.Sprintf("free-usage-%d-%s-%s-%d", run, endpoint, mode, i)
 					acc.OAuthAccessToken = jwtWithClaims(t, fmt.Sprintf(`{"sub":%q}`, acc.TeamID))
 					acc.GrokModels, acc.GrokModelsSyncedAt = []string{"grok-4.7"}, time.Now()
-					if err := h.lb.Store.CreateAccount(ctx, &acc); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, h.lb.Store.CreateAccount(ctx, &acc))
 				}
 				sess, err := h.openCLIAccountSession(ctx, nil, "grok-4.7")
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				defer sess.Close()
 				firstID := sess.acc.ID
 				tools := []map[string]any{{"type": "web_search"}}
@@ -136,9 +133,7 @@ func TestHostedToolFreeUsageRejectionSwitchesWithinBudget(t *testing.T) {
 				if wantCalls == 2 && (authorizations[0] == authorizations[1] || firstID == sess.acc.ID) {
 					t.Fatal("retry reused the exhausted identity")
 				}
-				if mode == "recover" && !strings.Contains(rec.Body.String(), "PUBLIC_ANSWER") {
-					t.Fatal("recovered answer missing")
-				}
+				testutil.False(t, mode == "recover" && !strings.Contains(rec.Body.String(), "PUBLIC_ANSWER"), "recovered answer missing")
 				if mode != "server failure" && mode != "generic 429" {
 					first, err := h.lb.Store.GetAccount(ctx, firstID)
 					if err != nil || store.ModelCooldownRemaining(first, "grok-4.7", time.Now()) < 23*time.Hour {

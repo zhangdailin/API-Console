@@ -1,6 +1,6 @@
 # Warp dev 最小低消耗测试版
 
-独立 Go 模块，不注册网关渠道，不改主仓库依赖，不接 Redis，不部署线上，不读取 Warp 本机账号文件。
+独立命令，复用仓库中固定的 Warp 协议版本和请求级用量解码。不注册网关渠道，不接 Redis，不部署线上，不读取 Warp 本机账号文件。
 
 ## 默认行为与成本边界
 
@@ -40,7 +40,7 @@ GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go build -o warp-probe .
 ./warp-probe
 ```
 
-只使用已缓存的固定版本官方 protobuf 与依赖；离线命令不会下载依赖。
+命令使用仓库固定的官方 protobuf 版本。离线构建需要已缓存的工具链与依赖。
 
 ## 先验证 OAuth 登录
 

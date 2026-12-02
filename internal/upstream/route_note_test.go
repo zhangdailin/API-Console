@@ -59,9 +59,7 @@ func TestRouteNotesResetResponseIdentityAndRetainOnlyNewAttemptEvidence(t *testi
 	NoteModelFallback(ctx, true)
 	NoteUpstreamCall(ctx, "https://second.example/responses", "alias-b")
 	for _, key := range []string{RouteServedModel, RouteModelSource, RouteModelFallback, RouteProvider, RouteProviderAttempts} {
-		if got[key] != "" {
-			t.Fatalf("previous attempt retained %s", key)
-		}
+		testutil.Falsef(t, got[key] != "", "previous attempt retained %s", key)
 	}
 	NoteServedModelWithSource(ctx, "actual-b", "responses.model")
 	NoteServedModelWithSource(ctx, "", "upstream_response")
@@ -79,8 +77,6 @@ func TestRouteNotesWithholdMalformedResponseIdentifiers(t *testing.T) {
 		got := map[string]string{}
 		ctx := WithRouteObserver(context.Background(), func(k, v string) { got[k] = v })
 		NoteServedModelWithSource(ctx, model, "upstream_response")
-		if got[RouteServedModel] != "" || got[RouteModelStatus] != "redacted" {
-			t.Fatal("unsafe identifier reached journal")
-		}
+		testutil.False(t, got[RouteServedModel] != "" || got[RouteModelStatus] != "redacted", "unsafe identifier reached journal")
 	}
 }

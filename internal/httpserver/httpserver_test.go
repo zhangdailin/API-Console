@@ -36,9 +36,7 @@ func TestCheckedStreamFlushFailureStopsDeliveryAndMarksTrace(t *testing.T) {
 	target := &downstreamFailureWriter{ResponseRecorder: httptest.NewRecorder(), flushErr: failure}
 	trace := middleware.NewTracedResponseWriter(target)
 	w := &CheckedStreamWriter{Target: DeadlineResponseWriter{ResponseWriter: trace}}
-	if err := w.WriteSSE("demo", []byte(`{"ok":true}`)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, w.WriteSSE("demo", []byte(`{"ok":true}`)))
 	w.Flush()
 	if !errors.Is(w.Err, failure) || !trace.StreamFailed() || target.deadlines != 2 {
 		t.Fatalf("err=%v marked=%v deadlines=%d", w.Err, trace.StreamFailed(), target.deadlines)
@@ -66,9 +64,7 @@ func TestDecodeJSONBodyRequiresOneCompleteValue(t *testing.T) {
 	}
 	req := httptest.NewRequest("POST", "/", nil)
 	req.Body = nil
-	if DecodeJSONBodyLimit(httptest.NewRecorder(), req, &value, 0) {
-		t.Fatal("nil body accepted")
-	}
+	testutil.False(t, DecodeJSONBodyLimit(httptest.NewRecorder(), req, &value, 0), "nil body accepted")
 }
 
 func TestDecodeJSONBodyEnforcesLimitAfterValidPrefix(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -26,9 +27,7 @@ func TestFailedPersistenceRecoversRotationAcrossFreshClients(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id_token":"synthetic-renewed","refresh_token":"synthetic-rotated","expires_in":"3600"}`))
 		case "/ai/multi-agent":
 			paidCalls.Add(1)
-			if r.Header.Get("Authorization") != "Bearer synthetic-renewed" {
-				t.Error("generation did not use the recovered access token")
-			}
+			testutil.CheckFalse(t, r.Header.Get("Authorization") != "Bearer synthetic-renewed", "generation did not use the recovered access token")
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(stream))
 		default:
@@ -121,9 +120,7 @@ func TestGenerationRejectsDisabledOrDeletedAuthoritativeAccount(t *testing.T) {
 				defer server.Close()
 				acc := testAccount()
 				acc.ID = 102
-				if !credentials(acc).valid() {
-					t.Fatal("test requires a valid cached access token")
-				}
+				testutil.True(t, credentials(acc).valid(), "test requires a valid cached access token")
 				var latest *store.Account
 				if state == "disabled" {
 					copy := *acc
@@ -136,9 +133,7 @@ func TestGenerationRejectsDisabledOrDeletedAuthoritativeAccount(t *testing.T) {
 				ctx, budget := upstream.WithAttemptBudget(context.Background(), 1)
 				emitted := false
 				err := c.SendRequestWithPayload(ctx, testRequest(), func(upstream.SSEMessage) { emitted = true }, nil)
-				if err == nil {
-					t.Fatal("generation accepted an unavailable authoritative account")
-				}
+				testutil.False(t, err == nil, "generation accepted an unavailable authoritative account")
 				if owner.reads != switchAt || owner.writes != 0 {
 					t.Fatalf("unexpected authoritative store calls: reads=%d writes=%d", owner.reads, owner.writes)
 				}
@@ -162,13 +157,9 @@ func TestGenerationWithExhaustedAttemptBudgetDoesNotSend(t *testing.T) {
 	defer server.Close()
 	ctx, budget := upstream.WithAttemptBudget(context.Background(), 1)
 	finish, err := upstream.BeginAttempt(ctx)
-	if err != nil {
-		t.Fatalf("consume attempt budget: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "consume attempt budget: %v", err)
 	finish(nil)
-	if budget.Remaining() != 0 {
-		t.Fatal("test did not exhaust the attempt budget")
-	}
+	testutil.False(t, budget.Remaining() != 0, "test did not exhaust the attempt budget")
 	acc := testAccount()
 	acc.ID = 103
 	owner := &flakyCredentialStore{acc: *acc}
@@ -176,9 +167,7 @@ func TestGenerationWithExhaustedAttemptBudgetDoesNotSend(t *testing.T) {
 	c.SetAccountStore(owner)
 	emitted := false
 	err = c.SendRequestWithPayload(ctx, testRequest(), func(upstream.SSEMessage) { emitted = true }, nil)
-	if !errors.Is(err, upstream.ErrAttemptBudget) {
-		t.Fatalf("generation error = %v, want exhausted attempt budget", err)
-	}
+	testutil.Falsef(t, !errors.Is(err, upstream.ErrAttemptBudget), "generation error = %v, want exhausted attempt budget", err)
 	if networkCalls.Load() != 0 || paidCalls.Load() != 0 || owner.calls != 0 || budget.Used() != 1 || emitted {
 		t.Fatalf("exhausted budget sent a request: network=%d paid=%d commits=%d attempts=%d emitted=%t", networkCalls.Load(), paidCalls.Load(), owner.calls, budget.Used(), emitted)
 	}

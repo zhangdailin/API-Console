@@ -55,8 +55,7 @@ func TestObservedOutcome_TimeToFirstTokenSkipsKeepalives(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodPost, "/grok/v1/chat/completions", nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, req)
+	testutil.RecordResponse(req, handler.ServeHTTP)
 
 	testutil.Equal(t, len(*outcomes), 1)
 	outcome := (*outcomes)[0]
@@ -97,8 +96,7 @@ func TestObservedOutcome_StreamFailureAfterCommittedStatus(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodPost, "/grok/v1/chat/completions", nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, req)
+	recorder := testutil.RecordResponse(req, handler.ServeHTTP)
 
 	// The client still saw a 200: that part cannot be changed after the fact.
 	testutil.Equal(t, recorder.Code, http.StatusOK)

@@ -12,6 +12,7 @@ import (
 
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -31,17 +32,11 @@ func TestAnthropicEffortControlsAreAcceptedButNotForwarded(t *testing.T) {
 	// must ignore it: no model-variant rewrite, no effort forwarded upstream.
 	req := upstream.UpstreamRequest{Model: exactModel, ReasoningEffort: "high", Messages: []prompt.Message{{Role: "user", Content: prompt.MessageContent{Text: "hi"}}}, Tools: []any{map[string]any{"name": "echo", "description": "echo", "input_schema": map[string]any{"type": "object"}}}}
 	prepared, err := validateRequest(req)
-	if err != nil {
-		t.Fatalf("effort reached normalized validator: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "effort reached normalized validator: %v", err)
 	body, err := buildRequest(exactModel, prepared)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var decoded warpapi.Request
-	if err := proto.Unmarshal(body, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, proto.Unmarshal(body, &decoded))
 	// The model stays exactly as the caller supplied it.
 	modelConfig := decoded.GetSettings().GetModelConfig()
 	if modelConfig.GetBase() != exactModel || modelConfig.HasCliAgent() || modelConfig.HasComputerUseAgent() || modelConfig.HasPlanning() || modelConfig.HasCoding() {
@@ -50,15 +45,11 @@ func TestAnthropicEffortControlsAreAcceptedButNotForwarded(t *testing.T) {
 	// No effort/thinking control appears anywhere in the settings. Warp's only
 	// reasoning-related flag is a capability fence that must remain false.
 	settings := decoded.GetSettings()
-	if settings == nil {
-		t.Fatal("no settings in Warp request")
-	}
+	testutil.False(t, settings == nil, "no settings in Warp request")
 	if settings.HasSupportsReasoningMessage() && settings.GetSupportsReasoningMessage() {
 		t.Fatal("reasoning-message capability must remain disabled")
 	}
-	if settings.GetCustomModelProviders() != nil {
-		t.Fatal("no custom model provider (and hence no reasoning_effort) may be configured")
-	}
+	testutil.False(t, settings.GetCustomModelProviders() != nil, "no custom model provider (and hence no reasoning_effort) may be configured")
 	fields := settings.ProtoReflect().Descriptor().Fields()
 	for i := 0; i < fields.Len(); i++ {
 		field := fields.Get(i)
@@ -81,9 +72,7 @@ func TestAnthropicEffortControlsAreAcceptedButNotForwarded(t *testing.T) {
 			declaredNames = append(declaredNames, tool.GetName())
 		}
 	}
-	if len(declaredNames) != 1 || declaredNames[0] != "echo" {
-		t.Fatalf("Anthropic tool was not declared as MCP tool: %v", declaredNames)
-	}
+	testutil.Falsef(t, len(declaredNames) != 1 || declaredNames[0] != "echo", "Anthropic tool was not declared as MCP tool: %v", declaredNames)
 	if got := decoded.GetInput().GetUserInputs().GetInputs(); len(got) != 1 || got[0].GetUserQuery().GetQuery() != "hi" {
 		t.Fatal("original user text was not preserved")
 	}

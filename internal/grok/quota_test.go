@@ -18,9 +18,9 @@ func buildAcc() *store.Account {
 func TestAccountUsableForModelHonorsBuildFreeReset(t *testing.T) {
 	acc := buildAcc()
 	acc.GrokFreeQuota.ResetAt = time.Now().Add(time.Hour)
-	testutil.False(t, accountUsableForModel(context.Background(), acc), "Build Free account was selected before its confirmed reset")
+	testutil.False(t, requestModel.Allows(context.Background(), acc), "Build Free account was selected before its confirmed reset")
 	acc.GrokFreeQuota.ResetAt = time.Now().Add(-time.Second)
-	testutil.False(t, !accountUsableForModel(context.Background(), acc), "Build Free account remained unavailable after its reset")
+	testutil.False(t, !requestModel.Allows(context.Background(), acc), "Build Free account remained unavailable after its reset")
 }
 
 // TestApplyFreeQuotaExhaustionReadsTheRealWindow pins the one place a Free allowance

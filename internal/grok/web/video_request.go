@@ -244,6 +244,12 @@ func (h *Handler) HandleVideosContent(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteError(w, http.StatusConflict, "video content is not ready yet")
 		return
 	}
+	h.serveVideoJobContent(w, r, job, videoID, false)
+}
+
+// Stream a previously authorized terminal job, with Range and conditional GET
+// support. The caller chooses whether to offer it as an attachment.
+func (h *Handler) serveVideoJobContent(w http.ResponseWriter, r *http.Request, job *videoJob, id string, download bool) {
 	file, err := h.openVideoJobFile(r.Context(), job)
 	if err != nil {
 		httpserver.WriteError(w, http.StatusNotFound, "video content not found")
@@ -255,14 +261,14 @@ func (h *Handler) HandleVideosContent(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteError(w, http.StatusNotFound, "video content not found")
 		return
 	}
-	// Stream the file instead of reading it whole: a finished video can be
-	// hundreds of megabytes, and several concurrent downloads used to multiply
-	// that in memory. ServeContent also gives Range requests and conditional
-	// GETs for free.
+	disposition := "inline"
+	if download {
+		disposition = "attachment"
+	}
 	w.Header().Set("Content-Type", "video/mp4")
-	w.Header().Set("Content-Disposition", `inline; filename="`+sanitizeCachedFilename(videoID)+`.mp4"`)
+	w.Header().Set("Content-Disposition", disposition+`; filename="`+sanitizeCachedFilename(id)+`.mp4"`)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeContent(w, r, videoID+".mp4", info.ModTime(), file)
+	http.ServeContent(w, r, id+".mp4", info.ModTime(), file)
 }
 
 func writeVideoLookupError(w http.ResponseWriter, err error) {

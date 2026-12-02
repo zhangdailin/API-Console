@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 // A bounded barrier makes failures terminate without leaving a blocked server.
@@ -27,9 +28,7 @@ func TestFetchQuotaOverlappingReadsKeepLaterStart(t *testing.T) {
 	ctx := t.Context()
 	s := catalogRotationStore(t)
 	acc := testAccount()
-	if err := s.CreateAccount(ctx, acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(ctx, acc))
 	firstStarted := make(chan struct{})
 	releaseFirst := make(chan struct{})
 	var releaseOnce sync.Once
@@ -71,18 +70,12 @@ func TestFetchQuotaOverlappingReadsKeepLaterStart(t *testing.T) {
 	barrierAt := time.Now().UTC()
 	deadline := time.Now().Add(5 * time.Second)
 	for !time.Now().UTC().After(barrierAt) {
-		if time.Now().After(deadline) {
-			t.Fatal("wall clock did not advance at quota start barrier")
-		}
+		testutil.False(t, time.Now().After(deadline), "wall clock did not advance at quota start barrier")
 		time.Sleep(time.Microsecond)
 	}
 	second, err := c.FetchQuota(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.UpdateWarpQuota(ctx, acc.ID, acc.WarpRefreshToken, second); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, s.UpdateWarpQuota(ctx, acc.ID, acc.WarpRefreshToken, second))
 	release()
 	var first result
 	select {
@@ -97,22 +90,16 @@ func TestFetchQuotaOverlappingReadsKeepLaterStart(t *testing.T) {
 		t.Fatal("overlapping quota observations were not ordered strictly by request start")
 	}
 	for _, quota := range []store.WarpQuotaSnapshot{first.quota, second} {
-		if !quota.SyncedAt.Equal(quota.AttemptedAt) {
-			t.Fatal("successful quota sync timestamp describes completion instead of request start")
-		}
+		testutil.True(t, quota.SyncedAt.Equal(quota.AttemptedAt), "successful quota sync timestamp describes completion instead of request start")
 		if err := quota.Validate(); err != nil {
 			t.Fatalf("overlapping observation violates store contract: %v", err)
 		}
 	}
 	quotaAssertNumber(t, first.quota.Windows[0].Used, 10)
 	quotaAssertNumber(t, second.Windows[0].Used, 20)
-	if err := s.UpdateWarpQuota(ctx, acc.ID, acc.WarpRefreshToken, first.quota); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.UpdateWarpQuota(ctx, acc.ID, acc.WarpRefreshToken, first.quota))
 	got, err := s.GetAccount(ctx, acc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if calls.Load() != 2 || !reflect.DeepEqual(got.WarpQuota, second) {
 		t.Fatal("late completion of the older HTTP read replaced the later-started quota")
 	}
@@ -124,9 +111,7 @@ func TestRefreshQuotaRotationDuringReadCannotRelabelObservations(t *testing.T) {
 	acc := testAccount()
 	acc.WarpModelsSyncedAt = time.Now().Add(-2 * time.Hour).UTC()
 	acc.WarpQuota = store.WarpQuotaSnapshot{Status: "error", Source: quotaSource, AttemptedAt: acc.WarpModelsSyncedAt}
-	if err := s.CreateAccount(ctx, acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(ctx, acc))
 	callerBefore := acc.Clone()
 	started := make(chan struct{})
 	releaseRead := make(chan struct{})
@@ -174,28 +159,18 @@ func TestRefreshQuotaRotationDuringReadCannotRelabelObservations(t *testing.T) {
 		t.Fatalf("client did not adopt the replacement generation: %v", err)
 	}
 	beforeReturn, err := s.GetAccount(ctx, acc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	release()
 	quotaAwaitSignal(t, done)
 	if !reflect.DeepEqual(credentials(acc), credentials(callerBefore)) || !reflect.DeepEqual(acc.WarpModelIDs, callerBefore.WarpModelIDs) || !acc.WarpModelsSyncedAt.Equal(callerBefore.WarpModelsSyncedAt) || !reflect.DeepEqual(acc.WarpQuota, callerBefore.WarpQuota) {
 		t.Fatal("old quota read relabeled caller credentials, catalog, or quota as the newer login")
 	}
 	got, err := s.GetAccount(ctx, acc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, beforeReturn) {
-		t.Fatal("old-generation quota read changed the replacement login's stored observations")
-	}
-	if err := s.UpdateAccount(ctx, acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.True(t, reflect.DeepEqual(got, beforeReturn), "old-generation quota read changed the replacement login's stored observations")
+	testutil.NoError(t, s.UpdateAccount(ctx, acc))
 	got, err = s.GetAccount(ctx, acc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if !reflect.DeepEqual(credentials(got), credentials(beforeReturn)) || !reflect.DeepEqual(got.WarpModelIDs, beforeReturn.WarpModelIDs) || !got.WarpModelsSyncedAt.Equal(beforeReturn.WarpModelsSyncedAt) || !reflect.DeepEqual(got.WarpQuota, beforeReturn.WarpQuota) {
 		t.Fatal("generic save relabeled stale caller observations under the replacement login")
 	}
@@ -206,9 +181,7 @@ func TestRefreshQuotaNewGenerationDoesNotRelabelCallerCatalog(t *testing.T) {
 	s := catalogRotationStore(t)
 	acc := testAccount()
 	acc.WarpModelsSyncedAt = time.Now().Add(-2 * time.Hour).UTC()
-	if err := s.CreateAccount(ctx, acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(ctx, acc))
 	original := acc.Clone()
 	if err := s.UpdateWarpCredentials(ctx, acc.ID, store.WarpCredentialPatch{
 		ExpectedRefreshToken: acc.WarpRefreshToken, AccessToken: "synthetic-before-read-access",
@@ -219,14 +192,10 @@ func TestRefreshQuotaNewGenerationDoesNotRelabelCallerCatalog(t *testing.T) {
 	// Give the replacement login its own catalog, then make the caller's old
 	// catalog timestamp newer. Freshness alone cannot authorize that catalog.
 	current, err := s.GetAccount(ctx, acc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	current.WarpModelIDs = []string{"replacement-login-model"}
 	current.WarpModelsSyncedAt = original.WarpModelsSyncedAt.Add(time.Hour)
-	if err := s.UpdateAccount(ctx, current); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.UpdateAccount(ctx, current))
 	acc.WarpModelsSyncedAt = current.WarpModelsSyncedAt.Add(time.Hour)
 	callerCatalogAt := acc.WarpModelsSyncedAt
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -244,20 +213,14 @@ func TestRefreshQuotaNewGenerationDoesNotRelabelCallerCatalog(t *testing.T) {
 		t.Fatal("quota refresh copied newer credentials over the caller's old-generation catalog")
 	}
 	beforeSave, err := s.GetAccount(ctx, acc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if beforeSave.WarpQuota.Status != "ok" || len(beforeSave.WarpQuota.Windows) != 1 {
 		t.Fatal("quota authenticated by the newer login was not persisted")
 	}
 	quotaAssertNumber(t, beforeSave.WarpQuota.Windows[0].Used, 30)
-	if err := s.UpdateAccount(ctx, acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.UpdateAccount(ctx, acc))
 	got, err := s.GetAccount(ctx, acc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if !reflect.DeepEqual(credentials(got), credentials(beforeSave)) || !reflect.DeepEqual(got.WarpModelIDs, beforeSave.WarpModelIDs) || !got.WarpModelsSyncedAt.Equal(beforeSave.WarpModelsSyncedAt) || !reflect.DeepEqual(got.WarpQuota, beforeSave.WarpQuota) {
 		t.Fatal("generic save adopted old catalog observations under the newer quota login")
 	}

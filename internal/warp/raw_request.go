@@ -3,6 +3,7 @@ package warp
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"unicode/utf8"
@@ -166,7 +167,7 @@ func validateRawRequest(raw json.RawMessage) error {
 	}
 	for i, message := range messages {
 		path := "messages[" + strconv.Itoa(i) + "]"
-		if message == nil || !rawKeys(message, "role", "content", "tool_calls", "tool_call_id", "reasoning_content") {
+		if message == nil || !onlyKeys(message, "role", "content", "tool_calls", "tool_call_id", "reasoning_content") {
 			return wireFieldError(path, "must be an object with supported message fields")
 		}
 		var role, text string
@@ -222,7 +223,7 @@ func validateRawRequest(raw json.RawMessage) error {
 			}
 			for j, entry := range entries {
 				entryPath := callPath + "[" + strconv.Itoa(j) + "]"
-				if entry == nil || !rawKeys(entry, "id", "type", "function") {
+				if entry == nil || !onlyKeys(entry, "id", "type", "function") {
 					return wireFieldError(entryPath, "unsupported tool call fields")
 				}
 				if !rawString(entry["type"], &text) || text != "function" {
@@ -232,7 +233,7 @@ func validateRawRequest(raw json.RawMessage) error {
 					return wireFieldError(entryPath+".id", "must be a nonempty string")
 				}
 				var fn map[string]json.RawMessage
-				if json.Unmarshal(entry["function"], &fn) != nil || fn == nil || !rawKeys(fn, "name", "arguments") {
+				if json.Unmarshal(entry["function"], &fn) != nil || fn == nil || !onlyKeys(fn, "name", "arguments") {
 					return wireFieldError(entryPath+".function", "unsupported function fields")
 				}
 				if !rawString(fn["name"], &text) || !validToolName(text) {
@@ -278,7 +279,7 @@ func validateRawRequest(raw json.RawMessage) error {
 // never be accepted and silently discarded by shared normalization.
 func rawContextManagement(raw json.RawMessage) error {
 	var config map[string]json.RawMessage
-	if json.Unmarshal(raw, &config) != nil || config == nil || !rawKeys(config, "edits") {
+	if json.Unmarshal(raw, &config) != nil || config == nil || !onlyKeys(config, "edits") {
 		return wireFieldError("context_management", "must be an object containing only edits")
 	}
 	var edits []map[string]json.RawMessage
@@ -290,7 +291,7 @@ func rawContextManagement(raw json.RawMessage) error {
 	}
 	edit := edits[0]
 	var kind, keep string
-	if edit == nil || len(edit) != 2 || !rawKeys(edit, "type", "keep") || !rawString(edit["type"], &kind) || kind != "clear_thinking_20251015" || !rawString(edit["keep"], &keep) || keep != "all" {
+	if edit == nil || len(edit) != 2 || !onlyKeys(edit, "type", "keep") || !rawString(edit["type"], &kind) || kind != "clear_thinking_20251015" || !rawString(edit["keep"], &keep) || keep != "all" {
 		return wireFieldError("context_management.edits", "unsupported; only clear_thinking_20251015 with keep all is a no-op")
 	}
 	return nil
@@ -319,16 +320,10 @@ func rawTopFieldPath(key string) string {
 	}
 }
 
-func rawKeys(object map[string]json.RawMessage, allowed ...string) bool {
+// onlyKeys checks the same field allowlists on both raw and decoded requests.
+func onlyKeys[V any](object map[string]V, allowed ...string) bool {
 	for key := range object {
-		found := false
-		for _, candidate := range allowed {
-			if key == candidate {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(allowed, key) {
 			return false
 		}
 	}
@@ -344,7 +339,7 @@ func rawContentBlock(block map[string]json.RawMessage, role, path string) error 
 	case "image", "image_url", "input_image":
 		return rawImageBlock(block, kind, role, path)
 	case "thinking":
-		if role != "assistant" || !rawKeys(block, "type", "thinking", "signature") {
+		if role != "assistant" || !onlyKeys(block, "type", "thinking", "signature") {
 			return wireFieldError(path, "thinking is supported only as assistant history without extra fields")
 		}
 		if !rawString(block["thinking"], &text) || !utf8.ValidString(text) {
@@ -360,7 +355,7 @@ func rawContentBlock(block map[string]json.RawMessage, role, path string) error 
 		if role != "system" && role != "developer" && role != "user" && role != "assistant" {
 			return wireFieldError(path, "text blocks are unsupported for this role")
 		}
-		if !rawKeys(block, "type", "text", "cache_control") {
+		if !onlyKeys(block, "type", "text", "cache_control") {
 			return wireFieldError(path, "unsupported text block field")
 		}
 		if !rawString(block["text"], &text) {
@@ -371,7 +366,7 @@ func rawContentBlock(block map[string]json.RawMessage, role, path string) error 
 		}
 		return nil
 	case "tool_use":
-		if role != "assistant" || !rawKeys(block, "type", "id", "name", "input", "cache_control") {
+		if role != "assistant" || !onlyKeys(block, "type", "id", "name", "input", "cache_control") {
 			return wireFieldError(path, "unsupported tool_use fields or role")
 		}
 		if !rawString(block["id"], &text) || text == "" {
@@ -389,7 +384,7 @@ func rawContentBlock(block map[string]json.RawMessage, role, path string) error 
 		}
 		return nil
 	case "tool_result":
-		if role != "user" || !rawKeys(block, "type", "tool_use_id", "content", "is_error", "cache_control") {
+		if role != "user" || !onlyKeys(block, "type", "tool_use_id", "content", "is_error", "cache_control") {
 			return wireFieldError(path, "unsupported tool_result fields or role")
 		}
 		if !rawString(block["tool_use_id"], &text) || text == "" {
@@ -411,7 +406,7 @@ func rawContentBlock(block map[string]json.RawMessage, role, path string) error 
 			return wireFieldError(path+".content", "must be text or an array of text blocks")
 		}
 		for i, item := range content {
-			if item == nil || !rawKeys(item, "type", "text") || !rawString(item["type"], &kind) || kind != "text" || !rawString(item["text"], &text) {
+			if item == nil || !onlyKeys(item, "type", "text") || !rawString(item["type"], &kind) || kind != "text" || !rawString(item["text"], &text) {
 				return wireFieldError(path+".content["+strconv.Itoa(i)+"]", "must be a plain text block")
 			}
 		}
@@ -426,7 +421,7 @@ func rawCacheControl(raw json.RawMessage, path string) error {
 	if json.Unmarshal(raw, &cache) != nil || cache == nil {
 		return wireFieldError(path, "must be an ephemeral cache-control object")
 	}
-	if !rawKeys(cache, "type", "ttl") {
+	if !onlyKeys(cache, "type", "ttl") {
 		return wireFieldError(path, "unsupported cache-control field")
 	}
 	var kind string

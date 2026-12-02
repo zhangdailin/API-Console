@@ -52,8 +52,7 @@ func TestClineCheckSeparatesAccountRejectionFromAdminAuthentication(t *testing.T
 		if cookie != nil {
 			r.AddCookie(cookie)
 		}
-		w := httptest.NewRecorder()
-		handler(w, r)
+		w := testutil.RecordResponse(r, handler)
 		return w
 	}
 	check := request(path+"/check", cookies[0])
@@ -84,8 +83,7 @@ func TestStaleReplicaUsesAuthoritativePassword(t *testing.T) {
 			} else {
 				r.Header.Set("Authorization", "Bearer "+password)
 			}
-			w := httptest.NewRecorder()
-			handler(w, r)
+			w := testutil.RecordResponse(r, handler)
 			want := 401
 			if password == next.AdminPass {
 				want = 204
@@ -181,8 +179,7 @@ func TestLoginParsingBoundariesAndPreAdmission(t *testing.T) {
 	}
 	r := httptest.NewRequest("POST", "/api/login", nil)
 	r.Body = unreadLoginBody{t}
-	w := httptest.NewRecorder()
-	a.HandleLogin(w, r)
+	w := testutil.RecordResponse(r, a.HandleLogin)
 	testutil.Equal(t, w.Code, 429)
 	for i := 0; i < cap(loginAdmission); i++ {
 		loginAdmission <- struct{}{}

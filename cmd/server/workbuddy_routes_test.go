@@ -62,8 +62,7 @@ func TestRegisterRoutes_WorkBuddyEndpoints(t *testing.T) {
 	req.Header.Set("Origin", "http://localhost")
 	req.Header.Set("Content-Type", "application/json")
 	req.Host = "localhost"
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	rec := testutil.RecordResponse(req, mux.ServeHTTP)
 	testutil.Equal(t, rec.Code, http.StatusOK)
 	var started struct {
 		ID                      string `json:"id"`
@@ -78,13 +77,11 @@ func TestRegisterRoutes_WorkBuddyEndpoints(t *testing.T) {
 	// Poll the transaction, then cancel it so the test leaves no pending login.
 	pollReq := httptest.NewRequest(http.MethodGet, "/api/workbuddy/login/"+started.ID, nil)
 	pollReq.Header.Set("X-Admin-Token", "admintoken")
-	pollRec := httptest.NewRecorder()
-	mux.ServeHTTP(pollRec, pollReq)
+	pollRec := testutil.RecordResponse(pollReq, mux.ServeHTTP)
 	testutil.Equal(t, pollRec.Code, http.StatusOK)
 	cancelReq := httptest.NewRequest(http.MethodDelete, "/api/workbuddy/login/"+started.ID, nil)
 	cancelReq.Header.Set("X-Admin-Token", "admintoken")
-	cancelRec := httptest.NewRecorder()
-	mux.ServeHTTP(cancelRec, cancelReq)
+	cancelRec := testutil.RecordResponse(cancelReq, mux.ServeHTTP)
 	testutil.Equal(t, cancelRec.Code, http.StatusNoContent)
 
 	// An unregistered path is what a missing route looks like on this mux; every
@@ -116,14 +113,12 @@ func TestRegisterRoutes_WorkBuddyEndpoints(t *testing.T) {
 		}
 		channelReq := httptest.NewRequest(method, target, strings.NewReader(`{"model":"hy3","messages":[]}`))
 		channelReq.RemoteAddr = "198.51.100.1:12345"
-		channelRec := httptest.NewRecorder()
-		mux.ServeHTTP(channelRec, channelReq)
+		channelRec := testutil.RecordResponse(channelReq, mux.ServeHTTP)
 		testutil.Equal(t, channelRec.Code, http.StatusUnauthorized)
 		allowedReq := httptest.NewRequest(method, target, strings.NewReader(`{"model":"hy3","messages":[]}`))
 		allowedReq.RemoteAddr = "192.0.2.1:12345"
 		allowedReq.Header.Set("Authorization", "Bearer "+token)
-		allowedRec := httptest.NewRecorder()
-		mux.ServeHTTP(allowedRec, allowedReq)
+		allowedRec := testutil.RecordResponse(allowedReq, mux.ServeHTTP)
 		testutil.Falsef(t, allowedRec.Code == http.StatusUnauthorized || allowedRec.Code == http.StatusForbidden, "%s did not get through inference auth: %d %s", target, allowedRec.Code, allowedRec.Body.String())
 		testutil.Falsef(t, allowedRec.Code == http.StatusMethodNotAllowed || (allowedRec.Code >= 300 && allowedRec.Code < 400), "%s %s rejected its registered method or redirected: %d %s", method, target, allowedRec.Code, allowedRec.Body.String())
 		testutil.Falsef(t, !json.Valid(allowedRec.Body.Bytes()), "%s returned no API JSON envelope: %d %s", target, allowedRec.Code, allowedRec.Body.String())
@@ -134,7 +129,6 @@ func TestRegisterRoutes_WorkBuddyEndpoints(t *testing.T) {
 	missingReq := httptest.NewRequest(http.MethodPost, "/v1/definitely-not-registered", strings.NewReader("{}"))
 	missingReq.RemoteAddr = "192.0.2.1:12345"
 	missingReq.Header.Set("Authorization", "Bearer "+token)
-	missingRec := httptest.NewRecorder()
-	mux.ServeHTTP(missingRec, missingReq)
+	missingRec := testutil.RecordResponse(missingReq, mux.ServeHTTP)
 	testutil.Falsef(t, missingRec.Code != http.StatusNotFound || missingRec.Body.String() != unknownBody, "missing authenticated /v1 route = %d %s, want plain 404", missingRec.Code, missingRec.Body.String())
 }

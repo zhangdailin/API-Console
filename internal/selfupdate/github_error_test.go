@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestGitHubCheckFailureClassification(t *testing.T) {
@@ -33,9 +35,7 @@ func TestGitHubCheckFailureClassification(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			res := &http.Response{StatusCode: tt.status, Header: tt.headers, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"message":%q}`, tt.message)))}
 			got := githubCheckFailure(res, now)
-			if got.Code != tt.code || strings.Contains(got.Error(), "sensitive-upstream-message") {
-				t.Fatalf("unexpected error: %+v", got)
-			}
+			testutil.Falsef(t, got.Code != tt.code || strings.Contains(got.Error(), "sensitive-upstream-message"), "unexpected error: %+v", got)
 			if tt.retry == 0 && !got.RetryAt.IsZero() || tt.retry > 0 && !got.RetryAt.Equal(now.Add(tt.retry)) {
 				t.Fatalf("unexpected retry deadline: %v", got.RetryAt)
 			}
@@ -50,14 +50,10 @@ func TestGitHubTokenStaysOnMetadataHost(t *testing.T) {
 	g.Client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++
 		if r.URL.Hostname() == "api.github.com" {
-			if r.Header.Get("Authorization") != "Bearer synthetic-private-token" {
-				t.Fatal("metadata request lacked the configured token")
-			}
+			testutil.False(t, r.Header.Get("Authorization") != "Bearer synthetic-private-token", "metadata request lacked the configured token")
 			return &http.Response{StatusCode: 302, Header: http.Header{"Location": {"https://github.com/zhangdailin/API-Console/releases/latest"}}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		}
-		if r.Header.Get("Authorization") != "" {
-			t.Fatal("token leaked to a redirect or download")
-		}
+		testutil.False(t, r.Header.Get("Authorization") != "", "token leaked to a redirect or download")
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"tag_name":"v1.0.3"}`)), Request: r}, nil
 	})
 	if _, err := g.Latest(context.Background()); err != nil || calls != 2 {
@@ -80,9 +76,7 @@ func TestGitHubAnonymousAndNetworkErrorPrivacy(t *testing.T) {
 	t.Setenv("ORCHIDS_UPDATE_GITHUB_TOKEN", "")
 	g := NewGitHub("zhangdailin/API-Console")
 	g.Client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.Header.Get("Authorization") != "" {
-			t.Fatal("anonymous check included authentication")
-		}
+		testutil.False(t, r.Header.Get("Authorization") != "", "anonymous check included authentication")
 		return nil, errors.New("proxy URL contains synthetic-secret")
 	})
 	_, err := g.Latest(context.Background())

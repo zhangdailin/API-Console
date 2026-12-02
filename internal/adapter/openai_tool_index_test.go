@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestToolBlockIndexesSurviveFastAndSlowConversion(t *testing.T) {
@@ -17,16 +19,10 @@ func TestToolBlockIndexesSurviveFastAndSlowConversion(t *testing.T) {
 			}
 			for _, convert := range []func([]byte, string, int64, string, []byte) ([]byte, bool){appendOpenAIChunkSlow, appendOpenAIChunkFast} {
 				wire, ok := convert(nil, "msg", 1, event, []byte(data))
-				if !ok {
-					t.Fatalf("conversion rejected index %d", index)
-				}
+				testutil.Falsef(t, !ok, "conversion rejected index %d", index)
 				var chunk openAIChunk
-				if err := json.Unmarshal(wire, &chunk); err != nil {
-					t.Fatal(err)
-				}
-				if chunk.Choices[0].Delta.ToolCalls[0].Index != index {
-					t.Fatalf("tool index lost: %s", wire)
-				}
+				testutil.NoError(t, json.Unmarshal(wire, &chunk))
+				testutil.Falsef(t, chunk.Choices[0].Delta.ToolCalls[0].Index != index, "tool index lost: %s", wire)
 			}
 		}
 	}

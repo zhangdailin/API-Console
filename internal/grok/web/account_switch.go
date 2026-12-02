@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
-	"strings"
 	"time"
 
 	"orchids-api/internal/grok/grokbase"
@@ -25,21 +23,6 @@ func accountFilter(match func(*store.Account) bool) loadbalancer.AccountFilter {
 		}
 		return errNotWebAccount
 	}
-}
-
-func containsAccountID(values []int64, id int64) bool {
-	return slices.Contains(values, id)
-}
-
-func accountAffinityUsable(acc *store.Account) bool {
-	if acc == nil || !acc.Enabled {
-		return false
-	}
-	status := strings.TrimSpace(acc.StatusCode)
-	if status == "" {
-		return true
-	}
-	return !acc.QuotaResetAt.IsZero() && time.Now().After(acc.QuotaResetAt)
 }
 
 const (

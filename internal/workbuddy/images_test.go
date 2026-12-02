@@ -13,6 +13,7 @@ import (
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
 	"orchids-api/internal/responses"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -21,9 +22,7 @@ const tinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8
 func mustBuildMessages(t *testing.T, req upstream.UpstreamRequest) []ChatMessage {
 	t.Helper()
 	messages, err := buildMessages(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return messages
 }
 
@@ -41,22 +40,14 @@ func TestWorkBuddyForwardsImagesToChatEndpoint(t *testing.T) {
 			raw := []byte(tc.history)
 			if tc.name == "responses" {
 				var input any
-				if err := json.Unmarshal(raw, &input); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, json.Unmarshal(raw, &input))
 				messages, err := responses.InputToMessages(input)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				raw, err = json.Marshal(messages)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 			}
 			var history []prompt.Message
-			if err := json.Unmarshal(raw, &history); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal(raw, &history))
 			served := make(chan bool, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				defer func() { served <- true }()
@@ -125,7 +116,5 @@ func TestWorkBuddyImageCapabilitySnapshot(t *testing.T) {
 		{ID: "unknown"},
 	}))
 	want := map[string]bool{"vision": true, "disabled": false, "text": false}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("unexpected observed image capabilities: %+v", got)
-	}
+	testutil.Falsef(t, !reflect.DeepEqual(got, want), "unexpected observed image capabilities: %+v", got)
 }

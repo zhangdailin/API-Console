@@ -41,8 +41,7 @@ func TestHandleConfigListReturnsCodeFreeMaxShape(t *testing.T) {
 	api, _, _ := setupConfigAPI(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/config/list", nil)
-	rec := httptest.NewRecorder()
-	api.HandleConfigList(rec, req)
+	rec := testutil.RecordResponse(req, api.HandleConfigList)
 
 	var resp struct {
 		Code int            `json:"code"`
@@ -78,8 +77,7 @@ func TestHandleConfigSaveRejectsRetiredLocalCacheFields(t *testing.T) {
 				value = `true`
 			}
 			req := httptest.NewRequest(http.MethodPost, "/api/config/save", strings.NewReader(`{"`+field+`":`+value+`}`))
-			rec := httptest.NewRecorder()
-			api.HandleConfigSave(rec, req)
+			rec := testutil.RecordResponse(req, api.HandleConfigSave)
 			testutil.Falsef(t, rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), field), "retired %s: status=%d body=%s", field, rec.Code, rec.Body.String())
 		})
 	}
@@ -97,8 +95,7 @@ func TestHandleConfigSaveAcceptsCodeFreeMaxStylePayload(t *testing.T) {
 		"proxy_bypass":"example.com, internal.local"
 	}`
 	req := httptest.NewRequest(http.MethodPost, "/api/config/save", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	api.HandleConfigSave(rec, req)
+	rec := testutil.RecordResponse(req, api.HandleConfigSave)
 
 	var resp struct {
 		Code int    `json:"code"`
@@ -131,8 +128,7 @@ func TestHandleConfigSavePublishesImmutableSnapshot(t *testing.T) {
 		"proxy_url":"http://alice:secret@127.0.0.1:9090"
 	}`
 	req := httptest.NewRequest(http.MethodPost, "/api/config/save", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	api.HandleConfigSave(rec, req)
+	rec := testutil.RecordResponse(req, api.HandleConfigSave)
 
 	var resp struct {
 		Code int `json:"code"`
@@ -152,8 +148,7 @@ func TestHandleConfigSaveNotifiesRuntimeConsumers(t *testing.T) {
 	var notified *config.Config
 	api.SetConfigChangeHook(func(cfg *config.Config) { notified = cfg })
 	req := httptest.NewRequest(http.MethodPost, "/api/config/save", strings.NewReader(`{"proxy_url":"http://127.0.0.1:9091"}`))
-	rec := httptest.NewRecorder()
-	api.HandleConfigSave(rec, req)
+	testutil.RecordResponse(req, api.HandleConfigSave)
 
 	testutil.False(t, notified == nil, "runtime config hook was not called")
 	testutil.Equal(t, notified, api.config.Load())
@@ -213,8 +208,7 @@ func TestHandleConfigSaveRejectsRemovedSettingsWithoutChangingState(t *testing.T
 			ctx := context.Background()
 			testutil.NoError(t, s.SetSetting(ctx, "config", "unchanged"))
 			req := httptest.NewRequest(http.MethodPost, "/api/config/save", strings.NewReader(`{"`+field+`":null}`))
-			rec := httptest.NewRecorder()
-			api.HandleConfigSave(rec, req)
+			rec := testutil.RecordResponse(req, api.HandleConfigSave)
 			testutil.Equal(t, rec.Code, http.StatusBadRequest)
 			testutil.MustContain(t, rec.Body.String(), field)
 			testutil.Equal(t, api.ConfigSnapshot(), before)

@@ -22,6 +22,7 @@ import (
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/pricing"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 // The capture is synchronous at the handler boundary. Waiting for its first
@@ -93,9 +94,7 @@ func newWarpUsageRouteStub(t *testing.T, finish *warpapi.ResponseEvent_StreamFin
 		warpapi.ResponseEvent_builder{Finished: finish}.Build(),
 	} {
 		raw, err := proto.Marshal(event)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		fmt.Fprintf(&stream, "data: %s\n\n", base64.RawURLEncoding.EncodeToString(raw))
 	}
 	stub := &warpRouteStub{requests: make(chan []byte, 16)}
@@ -110,9 +109,7 @@ func newWarpUsageRouteStub(t *testing.T, finish *warpapi.ResponseEvent_StreamFin
 			t.Error("Warp usage request must POST protobuf and accept SSE")
 		}
 		raw, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Error(err)
-		}
+		testutil.CheckNoError(t, err)
 		stub.requests <- raw
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, stream.String())
@@ -136,9 +133,7 @@ func warpUsageFromWire(t *testing.T, protocol string, streaming bool, body strin
 	t.Helper()
 	if !streaming {
 		usage, _ := warpUsageDecodeObject(t, body)["usage"].(map[string]any)
-		if usage == nil {
-			t.Fatalf("%s JSON omitted usage: %s", protocol, body)
-		}
+		testutil.Falsef(t, usage == nil, "%s JSON omitted usage: %s", protocol, body)
 		return usage
 	}
 	usage := map[string]any{}
@@ -174,9 +169,7 @@ func warpUsageFromWire(t *testing.T, protocol string, streaming bool, body strin
 			usage[key] = value
 		}
 	}
-	if terminal != 1 || len(usage) == 0 {
-		t.Fatalf("%s SSE terminal usage count = %d, usage = %#v: %s", protocol, terminal, usage, body)
-	}
+	testutil.Falsef(t, terminal != 1 || len(usage) == 0, "%s SSE terminal usage count = %d, usage = %#v: %s", protocol, terminal, usage, body)
 	return usage
 }
 
@@ -215,9 +208,7 @@ func TestWarpUsageAccountingProtocolRoutes(t *testing.T) {
 					request["messages"] = []map[string]string{{"role": "user", "content": warpRouteQuery}}
 				}
 				raw, err := json.Marshal(request)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				resp := e.do(t, http.MethodPost, "/warp/v1/"+protocol, string(raw), false)
 				body := e.readBody(t, resp)
 				if resp.StatusCode != http.StatusOK || !strings.Contains(body, warpRouteAnswer) {
@@ -352,9 +343,7 @@ func (l *warpUsageCountingLedger) SettleApiKeyBilling(ctx context.Context, id in
 func TestWarpUsageAccountingKnownPriceSettlesExactlyOnce(t *testing.T) {
 	const model = "grok-4.6"
 	want, priced := pricing.EstimateCost(model, 27086, 26892, 506, 27086)
-	if !priced || want.CostInUSDTicks <= 0 {
-		t.Fatal("fixture must select an exact officially priced model")
-	}
+	testutil.False(t, !priced || want.CostInUSDTicks <= 0, "fixture must select an exact officially priced model")
 	for _, protocol := range []string{"messages", "chat/completions", "responses"} {
 		for _, streaming := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/stream=%t", protocol, streaming), func(t *testing.T) {
@@ -366,9 +355,7 @@ func TestWarpUsageAccountingKnownPriceSettlesExactlyOnce(t *testing.T) {
 					t.Fatalf("planted accounts: count=%d err=%v", len(accounts), err)
 				}
 				accounts[0].WarpModelIDs = []string{model}
-				if err := s.UpdateAccount(context.Background(), accounts[0]); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, s.UpdateAccount(context.Background(), accounts[0]))
 				if _, err := s.ReconcileDiscoveredModels(context.Background(), "warp", []*store.Model{{
 					Channel: "warp", ModelID: model, Name: model, UpstreamModel: model,
 					Provider: "warp", Status: store.ModelStatusAvailable, Verified: true,
@@ -382,9 +369,7 @@ func TestWarpUsageAccountingKnownPriceSettlesExactlyOnce(t *testing.T) {
 				}
 				key := keys[0]
 				key.BillingLimitUSDTicks = 100 * pricing.TicksPerUSD
-				if err := s.UpdateApiKey(context.Background(), key); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, s.UpdateApiKey(context.Background(), key))
 				ledger := &warpUsageCountingLedger{Store: s}
 				middleware.SetAPIKeyBillingStore(ledger)
 				defer middleware.SetAPIKeyBillingStore(nil)
@@ -397,9 +382,7 @@ func TestWarpUsageAccountingKnownPriceSettlesExactlyOnce(t *testing.T) {
 					request["messages"] = []map[string]string{{"role": "user", "content": warpRouteQuery}}
 				}
 				raw, err := json.Marshal(request)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				resp := e.do(t, http.MethodPost, "/warp/v1/"+protocol, string(raw), false)
 				body := e.readBody(t, resp)
 				if resp.StatusCode != http.StatusOK || !strings.Contains(body, warpRouteAnswer) {
@@ -467,9 +450,7 @@ func TestWarpUsageAccountingObservedZeroWriteAndPartialContributors(t *testing.T
 		h.SetAuditLogger(capture)
 		resp := e.do(t, http.MethodPost, "/warp/v1/chat/completions", `{"model":"`+warpRouteModel+`","messages":[{"role":"user","content":"`+warpRouteQuery+`"}]}`, false)
 		body := e.readBody(t, resp)
-		if resp.StatusCode != 200 {
-			t.Fatal("valid usage report failed")
-		}
+		testutil.False(t, resp.StatusCode != 200, "valid usage report failed")
 		usage := warpUsageFromWire(t, "chat/completions", false, body)
 		event := capture.single(t)
 		if partial {

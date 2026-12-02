@@ -47,9 +47,7 @@ func TestIsAccountAvailable_429UsesQuotaResetAt(t *testing.T) {
 	}
 
 	recovered := lb.availableAccount(context.Background(), acc)
-	if recovered == nil {
-		t.Fatal("expected expired quota reset to re-enable account")
-	}
+	testutil.False(t, recovered == nil, "expected expired quota reset to re-enable account")
 	testutil.Equal(t, recovered.StatusCode, "")
 	testutil.Falsef(t, !recovered.QuotaResetAt.IsZero(), "expected quota reset timestamp to be cleared, got %v", recovered.QuotaResetAt)
 	testutil.Equal(t, acc.StatusCode, "429")
@@ -74,9 +72,7 @@ func TestIsAccountAvailable_WorkBuddyCreditExhaustionClearsWhenQuotaReturns(t *t
 	lb := &LoadBalancer{connTracker: NewMemoryConnTracker()}
 	acc := &store.Account{ID: 1, AccountType: "workbuddy", StatusCode: store.AccountStatusWorkBuddyQuotaExhausted, UsageCurrent: 10}
 	recovered := lb.availableAccount(context.Background(), acc)
-	if recovered == nil {
-		t.Fatal("expected account to remain available when quota returns")
-	}
+	testutil.False(t, recovered == nil, "expected account to remain available when quota returns")
 	testutil.Equal(t, recovered.StatusCode, "")
 	testutil.Equal(t, acc.StatusCode, store.AccountStatusWorkBuddyQuotaExhausted)
 }

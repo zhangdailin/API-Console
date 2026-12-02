@@ -48,37 +48,25 @@ func TestRestrictionPersistsAcrossClientsAndSkipsAllEntrances(t *testing.T) {
 			} else {
 				err = client.runChat(ctx, upstream.UpstreamRequest{Model: "m"}, time.Second, nil, nil)
 			}
-			if err == nil {
-				t.Fatal("restriction must fail")
-			}
+			testutil.False(t, err == nil, "restriction must fail")
 			saved, err := s.GetAccount(ctx, acc.ID)
 			testutil.NoError(t, err)
 			testutil.Equal(t, saved.StatusCode, "403")
 			until := saved.WorkBuddyRestrictedUntil
-			if !until.After(time.Now()) {
-				t.Fatal("restriction deadline was not persisted")
-			}
+			testutil.True(t, until.After(time.Now()), "restriction deadline was not persisted")
 
 			// A client constructed from a pre-failure snapshot must consult the
 			// persisted verdict before making even a token-refresh request.
 			other := newClientWithStore(&stale, cfg, s)
 			_, err = other.FetchModels(ctx)
-			if err == nil {
-				t.Fatal("catalog must skip a restricted account")
-			}
+			testutil.False(t, err == nil, "catalog must skip a restricted account")
 			_, err = other.FetchQuota(ctx)
-			if err == nil {
-				t.Fatal("quota must skip a restricted account")
-			}
+			testutil.False(t, err == nil, "quota must skip a restricted account")
 			err = other.runChat(ctx, upstream.UpstreamRequest{Model: "m"}, time.Second, nil, nil)
-			if err == nil {
-				t.Fatal("chat must skip a restricted account")
-			}
+			testutil.False(t, err == nil, "chat must skip a restricted account")
 			_, status, err := VerifyAccount(ctx, &stale, cfg, s)
 			testutil.Equal(t, status, http.StatusForbidden)
-			if err == nil {
-				t.Fatal("manual verification must not report success")
-			}
+			testutil.False(t, err == nil, "manual verification must not report success")
 			maintain(ctx, provider.Env{Config: cfg, Store: s}, saved)
 			testutil.False(t, catalogRefreshDue(saved, time.Now()))
 			testutil.False(t, quotaRefreshDue(saved, time.Now()))

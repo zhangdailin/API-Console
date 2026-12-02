@@ -48,13 +48,9 @@ func TestStoredResponseDefaultTTLandIdentityAcrossBackends(t *testing.T) {
 			}
 
 			original := &StoredResponse{ResponseID: " resp ", OwnerHash: " owner ", CreatedAt: time.Unix(100, 0).UTC()}
-			if err := backend.SaveStoredResponse(ctx, original, 0); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, backend.SaveStoredResponse(ctx, original, 0))
 			got, err := backend.GetStoredResponseMetadata(ctx, "resp", "owner")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if got.ResponseID != "resp" || got.OwnerHash != "owner" || !got.CreatedAt.Equal(original.CreatedAt) ||
 				got.UpdatedAt.IsZero() || got.ExpiresAt.Sub(got.UpdatedAt) != 30*24*time.Hour {
 				t.Fatalf("unexpected stored record: %#v", got)
@@ -86,9 +82,7 @@ func TestStoredResponseFilesAreSharedOnlyWithinOneOwner(t *testing.T) {
 	save := func(id, owner string, ttl time.Duration, externalize bool) {
 		t.Helper()
 		err := s.SaveStoredResponse(ctx, &StoredResponse{ResponseID: id, OwnerHash: owner, InputItems: raw, ExternalizeInputFiles: externalize}, ttl)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 	}
 	save("legacy", "a", time.Minute, false)
 	save("first", "a", time.Second, true)
@@ -101,20 +95,14 @@ func TestStoredResponseFilesAreSharedOnlyWithinOneOwner(t *testing.T) {
 			files++
 		case strings.Contains(key, ":ownership:"):
 			value, err := mini.Get(key)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if !strings.Contains(value, source) {
 				compactRows++
 			}
 		}
 	}
-	if files != 2 || compactRows != 3 {
-		t.Fatalf("stored %d file blobs and %d compact rows, want 2 and 3", files, compactRows)
-	}
-	if err := s.DeleteStoredResponse(ctx, "first", "a"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Falsef(t, files != 2 || compactRows != 3, "stored %d file blobs and %d compact rows, want 2 and 3", files, compactRows)
+	testutil.NoError(t, s.DeleteStoredResponse(ctx, "first", "a"))
 	for _, id := range []string{"legacy", "second"} {
 		got, err := s.GetStoredResponse(ctx, id, "a")
 		if err != nil || !bytes.Contains(got.InputItems, []byte(source)) || len(got.InputFileRefs) != 0 {
@@ -137,9 +125,7 @@ func TestMetadataAndBodyUpdateDoNotDependOnAttachment(t *testing.T) {
 		Body: []byte(`{"status":"completed"}`), ExternalizeInputFiles: true,
 		InputItems: json.RawMessage(`[{"content":[{"type":"input_file","file_data":"data:application/pdf;base64,JVBERg=="}]}]`),
 	}
-	if err := s.SaveStoredResponse(ctx, row, time.Hour); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.SaveStoredResponse(ctx, row, time.Hour))
 	for _, key := range mini.Keys() {
 		if strings.Contains(key, ":input-file:") {
 			mini.Del(key)
@@ -149,12 +135,8 @@ func TestMetadataAndBodyUpdateDoNotDependOnAttachment(t *testing.T) {
 		t.Fatalf("history read ignored missing attachment: %v", err)
 	}
 	prior, err := s.GetStoredResponseMetadata(ctx, row.ResponseID, row.OwnerHash)
-	if err != nil || len(prior.InputFileRefs) != 1 {
-		t.Fatalf("metadata read: %v", err)
-	}
-	if err := s.UpdateStoredResponseBody(ctx, prior, []byte(`{"status":"cancelled"}`)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Falsef(t, err != nil || len(prior.InputFileRefs) != 1, "metadata read: %v", err)
+	testutil.NoError(t, s.UpdateStoredResponseBody(ctx, prior, []byte(`{"status":"cancelled"}`)))
 	cancelled, err := s.GetStoredResponseMetadata(ctx, row.ResponseID, row.OwnerHash)
 	if err != nil || !bytes.Contains(cancelled.Body, []byte("cancelled")) || !cancelled.ExpiresAt.Equal(prior.ExpiresAt) || len(cancelled.InputFileRefs) != 1 {
 		t.Fatalf("body update rewrote ownership or expiry: %v", err)
@@ -162,9 +144,7 @@ func TestMetadataAndBodyUpdateDoNotDependOnAttachment(t *testing.T) {
 	if err := s.UpdateStoredResponseBody(ctx, prior, nil); !errors.Is(err, ErrStoredResponseChanged) {
 		t.Fatalf("stale update not rejected: %v", err)
 	}
-	if err := s.DeleteStoredResponse(ctx, row.ResponseID, row.OwnerHash); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.DeleteStoredResponse(ctx, row.ResponseID, row.OwnerHash))
 	if err := s.UpdateStoredResponseBody(ctx, cancelled, []byte(`{"status":"cancelled"}`)); !errors.Is(err, ErrNoRows) {
 		t.Fatalf("updated a deleted row: %v", err)
 	}

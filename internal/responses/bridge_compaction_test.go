@@ -15,6 +15,7 @@ import (
 
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestBridgeCompactionRoundTripAndIsolation(t *testing.T) {
@@ -25,9 +26,7 @@ func TestBridgeCompactionRoundTripAndIsolation(t *testing.T) {
 			calls := 0
 			chat := func(w http.ResponseWriter, r *http.Request) {
 				calls++
-				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, json.NewDecoder(r.Body).Decode(&got))
 				_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"Keep task A and file main.go"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":3,"total_tokens":7}}`)
 			}
 			opts := BridgeOptions{Store: st}
@@ -38,9 +37,7 @@ func TestBridgeCompactionRoundTripAndIsolation(t *testing.T) {
 				t.Fatalf("status=%d body=%s request=%#v", compact.Code, compact.Body.String(), got)
 			}
 			var result map[string]any
-			if err := json.Unmarshal(compact.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal(compact.Body.Bytes(), &result))
 			item := result["output"].([]any)[0].(map[string]any)
 			if item["type"] != "compaction" || !strings.HasPrefix(item["encrypted_content"].(string), bridgeCompactionPrefix) {
 				t.Fatalf("bad compaction: %v", result)
@@ -66,9 +63,7 @@ func TestBridgeCompactionRoundTripAndIsolation(t *testing.T) {
 				}
 			}
 			id := strings.TrimPrefix(item["encrypted_content"].(string), bridgeCompactionPrefix)
-			if err := st.DeleteStoredResponse(context.Background(), id, "anonymous"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, st.DeleteStoredResponse(context.Background(), id, "anonymous"))
 			missing := httptest.NewRecorder()
 			ResponsesBridgeHandler(chat, opts)(missing, httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(body))))
 			if missing.Code != 400 {
@@ -130,9 +125,7 @@ func TestBridgeCompactionOwnerIsolationAndFailures(t *testing.T) {
 		t.Fatalf("compact=%d %s", created.Code, created.Body.String())
 	}
 	var response map[string]any
-	if err := json.Unmarshal(created.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(created.Body.Bytes(), &response))
 	body, _ := json.Marshal(map[string]any{"model": "m", "input": response["output"]})
 	denied := call("owner-b", string(body), ResponsesBridgeHandler(chat, opts))
 	if denied.Code != 400 || calls != 1 {
@@ -153,8 +146,6 @@ func TestBridgeCompactionOwnerIsolationAndFailures(t *testing.T) {
 func TestBridgeRejectsNonportableHistory(t *testing.T) {
 	for _, item := range []any{map[string]any{"type": "local_shell_call"}, map[string]any{"type": "reasoning", "encrypted_content": "foreign-token"}, map[string]any{"type": "function_call", "name": "f"}, "bad"} {
 		_, err := InputToMessages([]any{map[string]any{"type": "message", "role": "user", "content": "hi"}, item})
-		if err == nil {
-			t.Fatalf("silently accepted history: %v", item)
-		}
+		testutil.Falsef(t, err == nil, "silently accepted history: %v", item)
 	}
 }

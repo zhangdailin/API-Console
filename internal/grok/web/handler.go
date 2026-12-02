@@ -303,11 +303,18 @@ func (h *Handler) markAccountStatus(ctx context.Context, acc *store.Account, err
 		message = err.Error()
 	}
 	provider := acc.GrokPlane()
-	modelOnly := grokbase.ApplyAccountHold(ctx, h.affinityStore(), acc, status, message, requestModelFromContext(ctx), func() string {
+	modelOnly := grokbase.ApplyAccountHold(ctx, h.affinityStore(), acc, status, message, requestModel.From(ctx), func() string {
 		return provider + ":" + rateLimitIdentity(withRateLimitAccount(ctx, acc), "")
 	})
-	h.unbindAffinity(ctx, provider, acc.ID)
+	h.affinity.Unbind(ctx, h.affinityStore(), provider, acc.ID)
 	if !modelOnly {
 		h.base.MarkAccountStatus(ctx, acc, err)
 	}
+}
+
+func (h *Handler) affinityStore() *store.Store {
+	if h == nil || h.lb == nil {
+		return nil
+	}
+	return h.lb.Store
 }

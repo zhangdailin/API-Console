@@ -11,6 +11,7 @@ import (
 
 	"orchids-api/internal/chatwire"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func completedStreamResponse(t *testing.T, body string) map[string]any {
@@ -30,9 +31,7 @@ func completedStreamResponse(t *testing.T, body string) map[string]any {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if completed == nil {
-		t.Fatalf("missing completed response: %s", body)
-	}
+	testutil.Falsef(t, completed == nil, "missing completed response: %s", body)
 	return completed
 }
 
@@ -60,9 +59,7 @@ func TestChatStreamUsageIsReportedWithoutInventingUnknownCounters(t *testing.T) 
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("completed usage=%#v, want %#v", got, tc.want)
 			}
-			if recorded == nil {
-				t.Fatal("terminal response not recorded")
-			}
+			testutil.False(t, recorded == nil, "terminal response not recorded")
 			if tc.want == nil {
 				if _, exists := recorded["usage"]; exists {
 					t.Fatalf("recorded invented usage: %#v", recorded)
@@ -97,9 +94,7 @@ func TestTypedBridgeRetainsInternalStreamUsageAcrossChannels(t *testing.T) {
 					t.Fatalf("completed usage=%#v, want %#v", response["usage"], want)
 				}
 				stored, err := memory.GetStoredResponse(r.Context(), response["id"].(string), OwnerHash(r.Context()))
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				var saved map[string]any
 				if err := json.Unmarshal(stored.Body, &saved); err != nil || !reflect.DeepEqual(saved["usage"], want) {
 					t.Fatalf("stored usage differs: %s, err=%v", stored.Body, err)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"orchids-api/internal/provider"
+	"orchids-api/internal/testutil"
 )
 
 func multiplierCatalogClient(t *testing.T, workspaces string) *Client {
@@ -41,9 +42,7 @@ func multiplierWorkspace(choices string) string {
 
 func assertCatalogMultiplier(t *testing.T, label string, got, want *float64) {
 	t.Helper()
-	if !equalCatalogMultiplier(got, want) {
-		t.Errorf("%s: got %v, want %v", label, got, want)
-	}
+	testutil.CheckFalsef(t, !equalCatalogMultiplier(got, want), "%s: got %v, want %v", label, got, want)
 }
 
 func TestCatalogMultiplierFreshObservation(t *testing.T) {
@@ -88,19 +87,13 @@ func TestCatalogMultiplierFreshObservation(t *testing.T) {
 				t.Fatalf("invalid usage metadata rejected an otherwise active model: %v", err)
 			}
 			model := observation.Models[0]
-			if model.BillingTier != "" || model.BillingSource != "" {
-				t.Fatal("usage metadata was converted into billing classification")
-			}
+			testutil.False(t, model.BillingTier != "" || model.BillingSource != "", "usage metadata was converted into billing classification")
 			usage := model.UpstreamUsage
 			if tc.credit == nil && tc.request == nil {
-				if usage != nil {
-					t.Fatalf("unknown multipliers produced usage metadata: %+v", usage)
-				}
+				testutil.Falsef(t, usage != nil, "unknown multipliers produced usage metadata: %+v", usage)
 				return
 			}
-			if usage == nil {
-				t.Fatal("known upstream multiplier was lost")
-			}
+			testutil.False(t, usage == nil, "known upstream multiplier was lost")
 			assertCatalogMultiplier(t, "credit minimum", usage.CreditMultiplierMin, tc.credit)
 			assertCatalogMultiplier(t, "credit maximum", usage.CreditMultiplierMax, tc.credit)
 			assertCatalogMultiplier(t, "request minimum", usage.RequestMultiplierMin, tc.request)
@@ -134,14 +127,10 @@ func TestCatalogMultiplierDuplicateAccountChoices(t *testing.T) {
 			}
 			client := multiplierCatalogClient(t, strings.Join(workspaces, ","))
 			observation, err := client.observeCatalog(t.Context())
-			if err != nil || len(observation.Models) != 1 {
-				t.Fatalf("account duplicate did not retain exactly one active ID: %v", err)
-			}
+			testutil.Falsef(t, err != nil || len(observation.Models) != 1, "account duplicate did not retain exactly one active ID: %v", err)
 			usage := observation.Models[0].UpstreamUsage
 			if !tc.known {
-				if usage != nil {
-					t.Fatalf("conflicting account choices produced a first-wins value or range: %+v", usage)
-				}
+				testutil.Falsef(t, usage != nil, "conflicting account choices produced a first-wins value or range: %+v", usage)
 				return
 			}
 			if usage == nil || usage.AccountCount != 1 || usage.Conflicting {
@@ -169,34 +158,24 @@ func TestCatalogMultiplierActiveFilteringAndSnapshotIsolation(t *testing.T) {
 	acc := testAccount()
 	original := acc.Clone()
 	observation, err := catalogPort().Observe(t.Context(), provider.Env{Config: testConfig(client.base)}, acc)
-	if err != nil || len(observation.Models) != 2 {
-		t.Fatalf("fresh observation failed: %v", err)
-	}
+	testutil.Falsef(t, err != nil || len(observation.Models) != 2, "fresh observation failed: %v", err)
 	ids := []string{"a-model", "z-model"}
 	if observation.Models[0].ID != ids[0] || observation.Models[1].ID != ids[1] {
 		t.Fatalf("active model filtering or order changed: %+v", observation.Models)
 	}
 	zero := 0.0
-	if observation.Models[0].UpstreamUsage == nil {
-		t.Fatal("active zero multiplier was lost")
-	}
+	testutil.False(t, observation.Models[0].UpstreamUsage == nil, "active zero multiplier was lost")
 	assertCatalogMultiplier(t, "disabled duplicate must not override active zero", observation.Models[0].UpstreamUsage.CreditMultiplierMin, &zero)
-	if !reflect.DeepEqual(acc, original) {
-		t.Fatal("catalog observation changed the caller's account")
-	}
+	testutil.True(t, reflect.DeepEqual(acc, original), "catalog observation changed the caller's account")
 	now := time.Now().UTC()
 	if !observation.Record(acc, now) || !slices.Equal(acc.WarpModelIDs, ids) || !acc.WarpModelsSyncedAt.Equal(now) {
 		t.Fatal("catalog no longer records the exact ID-only account snapshot")
 	}
 	original.WarpModelIDs = slices.Clone(acc.WarpModelIDs)
 	original.WarpModelsSyncedAt = now
-	if !reflect.DeepEqual(acc, original) {
-		t.Fatal("usage recording changed non-catalog account fields")
-	}
+	testutil.True(t, reflect.DeepEqual(acc, original), "usage recording changed non-catalog account fields")
 	for _, model := range catalogModels(acc.WarpModelIDs) {
-		if model.UpstreamUsage != nil {
-			t.Fatal("usage metadata was reconstructed from cached model IDs")
-		}
+		testutil.False(t, model.UpstreamUsage != nil, "usage metadata was reconstructed from cached model IDs")
 	}
 	if models := catalogPort().LastKnown(acc); len(models) != 0 {
 		t.Fatal("cached account snapshot was published as a fresh usage observation")

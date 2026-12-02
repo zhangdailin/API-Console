@@ -22,6 +22,7 @@ import (
 	"orchids-api/internal/handler"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -55,9 +56,7 @@ func newWarpRouteStub(t *testing.T, status int, precedingMessages ...*warpapi.Me
 	var stream strings.Builder
 	for _, event := range []*warpapi.ResponseEvent{answer, done} {
 		raw, err := proto.Marshal(event)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		fmt.Fprintf(&stream, "data: %s\n\n", base64.RawURLEncoding.EncodeToString(raw))
 	}
 	stub := &warpRouteStub{requests: make(chan []byte, 16)}
@@ -101,16 +100,12 @@ func newWarpRouteE2E(t *testing.T, stub *warpRouteStub, accounts int) (*channelE
 		acc := &store.Account{Name: fmt.Sprintf("warp-e2e-%d", i), AccountType: "warp", Enabled: true, Weight: 1,
 			WarpAccessToken: "synthetic-warp-access", WarpRefreshToken: "synthetic-warp-refresh",
 			WarpExpiresAt: time.Now().Add(time.Hour), WarpModelIDs: []string{warpRouteModel}, WarpModelsSyncedAt: time.Now()}
-		if err := s.CreateAccount(context.Background(), acc); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, s.CreateAccount(context.Background(), acc))
 	}
 	_, err := s.ReconcileDiscoveredModels(context.Background(), "warp", []*store.Model{{Channel: "warp", ModelID: warpRouteModel,
 		Name: warpRouteModel, UpstreamModel: warpRouteModel, Provider: "warp", Status: store.ModelStatusAvailable,
 		Verified: true, Capabilities: []string{store.CapabilityChat, "text"}}}, store.ModelReconcileOptions{Prune: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return newChannelE2EWith(t, mux, s, h, "sk-warp-routes"), s, h
 }
 
@@ -130,9 +125,7 @@ func (c *warpRoutePayloadObserver) SendRequestWithPayload(ctx context.Context, r
 func assertWarpRouteRequest(t *testing.T, raw []byte) {
 	t.Helper()
 	var request warpapi.Request
-	if err := proto.Unmarshal(raw, &request); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, proto.Unmarshal(raw, &request))
 	settings := request.GetSettings()
 	model := settings.GetModelConfig()
 	if model.GetBase() != warpRouteModel || model.HasCliAgent() || model.HasComputerUseAgent() || model.HasPlanning() || model.HasCoding() {
@@ -171,9 +164,7 @@ func TestWarpChatCompletionsSharedPipeline(t *testing.T) {
 	payloads := make(chan upstream.UpstreamRequest, 8)
 	h.SetClientFactory(func(acc *store.Account, cfg *config.Config) handler.UpstreamClient {
 		spec, ok := provider.Lookup(acc.AccountType)
-		if !ok || spec.NewClient == nil {
-			t.Fatal("Warp provider is not registered")
-		}
+		testutil.False(t, !ok || spec.NewClient == nil, "Warp provider is not registered")
 		return &warpRoutePayloadObserver{next: spec.NewClient(acc, cfg, s), payloads: payloads}
 	})
 	for _, prefix := range []string{"/warp", "/warp/v1"} {
@@ -181,9 +172,7 @@ func TestWarpChatCompletionsSharedPipeline(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/stream=%t", prefix, streaming), func(t *testing.T) {
 				body, err := json.Marshal(map[string]any{"model": warpRouteModel, "stream": streaming,
 					"messages": []map[string]string{{"role": "user", "content": warpRouteQuery}}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				resp := e.do(t, http.MethodPost, prefix+"/chat/completions", string(body), false)
 				out := e.readBody(t, resp)
 				if resp.StatusCode != http.StatusOK {
@@ -202,9 +191,7 @@ func TestWarpChatCompletionsSharedPipeline(t *testing.T) {
 							FinishReason string `json:"finish_reason"`
 						} `json:"choices"`
 					}
-					if err := json.Unmarshal([]byte(out), &completion); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, json.Unmarshal([]byte(out), &completion))
 					if completion.Object != "chat.completion" || completion.Model != warpRouteModel || len(completion.Choices) != 1 || completion.Choices[0].Message.Role != "assistant" || completion.Choices[0].Message.Content != warpRouteAnswer || completion.Choices[0].FinishReason != "stop" {
 						t.Fatalf("invalid client JSON: %s", out)
 					}
@@ -249,9 +236,7 @@ func TestWarpRejectsModelSubstitutionBeforeUpstream(t *testing.T) {
 			if resp.StatusCode != http.StatusBadRequest {
 				t.Fatalf("invalid request = %d %s", resp.StatusCode, out)
 			}
-			if stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0 {
-				t.Fatal("unsupported request reached upstream")
-			}
+			testutil.False(t, stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0, "unsupported request reached upstream")
 		})
 	}
 }
@@ -298,9 +283,7 @@ func TestWarpCatalogAndLoginIsolation(t *testing.T) {
 				ID string `json:"id"`
 			} `json:"data"`
 		}
-		if err := json.Unmarshal([]byte(out), &catalog); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, json.Unmarshal([]byte(out), &catalog))
 		if len(catalog.Data) != 1 || catalog.Data[0].ID != warpRouteModel {
 			t.Fatalf("unexpected catalog or default alias: %s", out)
 		}
@@ -312,14 +295,10 @@ func TestWarpCatalogAndLoginIsolation(t *testing.T) {
 	} {
 		for _, authorization := range []string{"", "Bearer " + e.managedKey} {
 			req, err := http.NewRequest(route.method, e.server.URL+route.path, strings.NewReader(`{}`))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			req.Header.Set("Authorization", authorization)
 			resp, err := e.client.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			out := e.readBody(t, resp)
 			if resp.StatusCode != http.StatusUnauthorized {
 				t.Fatalf("management %s %s without admin session = %d %s", route.method, route.path, resp.StatusCode, out)
@@ -333,9 +312,7 @@ func TestWarpCatalogAndLoginIsolation(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(out, "login_not_found") {
 		t.Fatalf("authenticated management lookup = %d %s", resp.StatusCode, out)
 	}
-	if stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0 {
-		t.Fatal("route/auth checks unexpectedly reached upstream")
-	}
+	testutil.False(t, stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0, "route/auth checks unexpectedly reached upstream")
 }
 
 // The Messages and Responses bridges share the chat handler, so a tool-free
@@ -362,9 +339,7 @@ func TestWarpBridgedMessagesAndResponsesToolFree(t *testing.T) {
 					Text string `json:"text"`
 				} `json:"content"`
 			}
-			if err := json.Unmarshal([]byte(out), &message); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal([]byte(out), &message))
 			if message.Type != "message" || message.Role != "assistant" || message.Model != warpRouteModel ||
 				message.StopReason != "end_turn" || len(message.Content) != 1 ||
 				message.Content[0].Type != "text" || message.Content[0].Text != warpRouteAnswer {
@@ -397,9 +372,7 @@ func TestWarpBridgedMessagesAndResponsesToolFree(t *testing.T) {
 					} `json:"content"`
 				} `json:"output"`
 			}
-			if err := json.Unmarshal([]byte(out), &response); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal([]byte(out), &response))
 			answer := ""
 			for _, item := range response.Output {
 				if item.Type != "message" || item.Role != "assistant" {
@@ -457,9 +430,7 @@ func TestWarpBridgedOpenAIToolsReachUpstreamDeclared(t *testing.T) {
 				select {
 				case raw := <-stub.requests:
 					var request warpapi.Request
-					if err := proto.Unmarshal(raw, &request); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, proto.Unmarshal(raw, &request))
 					// Warp may declare client tools either directly on the MCP
 					// context or on a client server inside it; both prove the
 					// declaration survived the shared bridge.
@@ -516,9 +487,7 @@ func TestWarpSharedPipelineSingleGenerationAttempt(t *testing.T) {
 	stub := newWarpRouteStub(t, http.StatusInternalServerError)
 	e, _, _ := newWarpRouteE2E(t, stub, 2)
 	spec, ok := provider.Lookup("warp")
-	if !ok || !spec.SingleGenerationAttempt {
-		t.Fatal("Warp must register SingleGenerationAttempt")
-	}
+	testutil.False(t, !ok || !spec.SingleGenerationAttempt, "Warp must register SingleGenerationAttempt")
 	resp := e.do(t, http.MethodPost, "/warp/v1/chat/completions", `{"model":"`+warpRouteModel+`","messages":[{"role":"user","content":"`+warpRouteQuery+`"}]}`, false)
 	out := e.readBody(t, resp)
 	if resp.StatusCode != http.StatusBadGateway {

@@ -318,13 +318,9 @@ func TestAppendOpenAIChunkMatchesBuild(t *testing.T) {
 func TestOpenAIChunkNonCompactToolStartKeepsIndexAndOmission(t *testing.T) {
 	data := []byte(`{"index": 4, "content_block": {"type": "tool_use", "name": "search"}}`)
 	raw, ok := AppendOpenAIChunk([]byte("prefix"), "msg_1", 123, "content_block_start", data)
-	if !ok || !bytes.HasPrefix(raw, []byte("prefix")) {
-		t.Fatalf("fallback did not append a chunk: %s", raw)
-	}
+	testutil.Falsef(t, !ok || !bytes.HasPrefix(raw, []byte("prefix")), "fallback did not append a chunk: %s", raw)
 	var chunk openAIChunk
-	if err := json.Unmarshal(raw[len("prefix"):], &chunk); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(raw[len("prefix"):], &chunk))
 	calls := chunk.Choices[0].Delta.ToolCalls
 	if len(calls) != 1 || calls[0].Index != 4 || calls[0].Function.Name == nil ||
 		*calls[0].Function.Name != "search" || bytes.Contains(raw[len("prefix"):], []byte(`"id":""`)) {

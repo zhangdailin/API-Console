@@ -316,25 +316,7 @@ func (h *Handler) HandleAdminMediaVideoContent(w http.ResponseWriter, r *http.Re
 		httpserver.WriteError(w, http.StatusNotFound, "video content not found")
 		return
 	}
-	file, err := h.openVideoJobFile(r.Context(), runtimeVideoJobFromStored(job))
-	if err != nil {
-		httpserver.WriteError(w, http.StatusNotFound, "video content not found")
-		return
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		httpserver.WriteError(w, http.StatusNotFound, "video content not found")
-		return
-	}
-	w.Header().Set("Content-Type", "video/mp4")
-	disposition := "inline"
-	if r.URL.Query().Get("download") == "1" {
-		disposition = "attachment"
-	}
-	w.Header().Set("Content-Disposition", disposition+`; filename="`+sanitizeCachedFilename(id)+`.mp4"`)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeContent(w, r, id+".mp4", info.ModTime(), file)
+	h.serveVideoJobContent(w, r, runtimeVideoJobFromStored(job), id, r.URL.Query().Get("download") == "1")
 }
 
 func terminalVideoStatus(status string) bool {

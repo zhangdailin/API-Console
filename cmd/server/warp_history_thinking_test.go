@@ -19,6 +19,7 @@ import (
 	"orchids-api/internal/handler"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -29,9 +30,7 @@ func warpHistoryThinkingBody(t *testing.T, messages []map[string]any, tools []ma
 		request["tools"] = tools
 	}
 	body, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return string(body)
 }
 
@@ -89,15 +88,11 @@ func TestWarpMessagesHistoryThinkingToolResultRequiresBinding(t *testing.T) {
 				requester.managedKey = key
 				resp := requester.do(t, http.MethodPost, "/warp/v1/messages", warpHistoryThinkingBody(t, messages, warpHistoryThinkingTools()), false)
 				out := e.readBody(t, resp)
-				if stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0 {
-					t.Fatal("unbound or other-owner continuation reached upstream")
-				}
+				testutil.False(t, stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0, "unbound or other-owner continuation reached upstream")
 				if resp.StatusCode != http.StatusConflict {
 					t.Errorf("unbound thinking/tool-result history = %d %s, want continuation 409 rather than thinking 400", resp.StatusCode, out)
 				}
-				if clients.Load() == 0 {
-					t.Fatal("valid history never constructed a registered client")
-				}
+				testutil.False(t, clients.Load() == 0, "valid history never constructed a registered client")
 				select {
 				case payload := <-payloads:
 					if len(payload.Messages) != len(messages) || len(payload.Tools) != 30 {
@@ -110,9 +105,7 @@ func TestWarpMessagesHistoryThinkingToolResultRequiresBinding(t *testing.T) {
 				default:
 					t.Fatal("history bypassed the shared provider pipeline")
 				}
-				if stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0 {
-					t.Fatal("unbound or other-owner continuation reached upstream")
-				}
+				testutil.False(t, stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0, "unbound or other-owner continuation reached upstream")
 			})
 		}
 	}
@@ -147,9 +140,7 @@ func TestWarpMessagesHistoryThinkingIgnoredOnUpstreamWire(t *testing.T) {
 				select {
 				case raw := <-stub.requests:
 					var request warpapi.Request
-					if err := proto.Unmarshal(raw, &request); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, proto.Unmarshal(raw, &request))
 					inputs := request.GetInput().GetUserInputs().GetInputs()
 					want := "User: Historical question.\n\nAssistant: Historical answer before.\nAssistant: Historical answer after.\n\nUser: " + warpRouteQuery
 					if len(inputs) != 1 || inputs[0].GetUserQuery().GetQuery() != want {
@@ -159,21 +150,15 @@ func TestWarpMessagesHistoryThinkingIgnoredOnUpstreamWire(t *testing.T) {
 					for _, server := range request.GetMcpContext().GetServers() {
 						count += len(server.GetTools())
 					}
-					if count != 30 {
-						t.Fatalf("MCP tool declarations = %d, want 30", count)
-					}
+					testutil.Falsef(t, count != 30, "MCP tool declarations = %d, want 30", count)
 					wire, err := protojson.Marshal(&request)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					for _, forbidden := range []string{"synthetic-private-history-thought", "synthetic-private-history-signature", "\"thinking\"", "\"signature\""} {
 						if strings.Contains(string(wire), forbidden) {
 							t.Fatalf("historical thinking/signature reached the upstream wire: %q", forbidden)
 						}
 					}
-					if request.GetSettings().GetSupportsReasoningMessage() {
-						t.Fatal("historical thinking enabled reasoning-message output")
-					}
+					testutil.False(t, request.GetSettings().GetSupportsReasoningMessage(), "historical thinking enabled reasoning-message output")
 				default:
 					t.Fatal("accepted history never reached isolated generation")
 				}
@@ -259,9 +244,7 @@ func TestWarpMessagesHistoryThinkingOnlyAssistantRejected(t *testing.T) {
 			if resp.StatusCode != http.StatusBadRequest {
 				t.Fatalf("assistant without visible content = %d %s, want 400", resp.StatusCode, out)
 			}
-			if stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0 {
-				t.Fatal("assistant without visible content reached upstream")
-			}
+			testutil.False(t, stub.aiCalls.Load() != 0 || stub.otherCalls.Load() != 0, "assistant without visible content reached upstream")
 		})
 	}
 }
@@ -322,30 +305,22 @@ func TestWarpChatHistoryReasoningContentStaysOffUpstreamWire(t *testing.T) {
 			messages = append(messages, map[string]any{"role": "user", "content": warpRouteQuery})
 			want += "\n\nUser: " + warpRouteQuery
 			body, err := json.Marshal(map[string]any{"model": warpRouteModel, "messages": messages, "stream": tc.stream})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			resp := e.do(t, http.MethodPost, tc.path, string(body), false)
 			out := e.readBody(t, resp)
 			if resp.StatusCode != http.StatusOK || !strings.Contains(out, warpRouteAnswer) || strings.Contains(out, private) {
 				t.Fatalf("unexpected client response: status=%d, hasAnswer=%v", resp.StatusCode, strings.Contains(out, warpRouteAnswer))
 			}
-			if tc.stream && !strings.Contains(out, "data: [DONE]") {
-				t.Fatal("stream did not complete")
-			}
+			testutil.False(t, tc.stream && !strings.Contains(out, "data: [DONE]"), "stream did not complete")
 			select {
 			case raw := <-stub.requests:
 				var request warpapi.Request
-				if err := proto.Unmarshal(raw, &request); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, proto.Unmarshal(raw, &request))
 				inputs := request.GetInput().GetUserInputs().GetInputs()
 				if len(inputs) != 1 || inputs[0].GetUserQuery().GetQuery() != want {
 					t.Fatal("upstream query did not preserve exactly the visible dialog")
 				}
-				if strings.Contains(string(raw), private) {
-					t.Fatal("private reasoning reached the Warp request")
-				}
+				testutil.False(t, strings.Contains(string(raw), private), "private reasoning reached the Warp request")
 			default:
 				t.Fatal("request did not reach the local Warp stub")
 			}

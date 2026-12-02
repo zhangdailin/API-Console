@@ -6,6 +6,8 @@ import (
 
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/proto"
+
+	"orchids-api/internal/testutil"
 )
 
 // Matches the grouped MCPContext conversion in official convert_to.rs. Local
@@ -13,13 +15,9 @@ import (
 func TestMCPGroupedContextMatchesOfficialConversion(t *testing.T) {
 	for _, schema := range []map[string]any{{}, {"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}}} {
 		raw, err := buildRequest("model-a", preparedRequest{Query: "hello", Tools: []mcpTool{{Name: "acceptance_echo", Description: "Pure echo", Schema: schema}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		var req warpapi.Request
-		if proto.Unmarshal(raw, &req) != nil {
-			t.Fatal("invalid protobuf")
-		}
+		testutil.False(t, proto.Unmarshal(raw, &req) != nil, "invalid protobuf")
 		mcp := req.GetMcpContext()
 		if len(mcp.GetTools()) != 0 || len(mcp.GetResources()) != 0 || len(mcp.GetServers()) != 1 {
 			t.Fatal("grouped and flat MCP forms mixed")
@@ -32,12 +30,8 @@ func TestMCPGroupedContextMatchesOfficialConversion(t *testing.T) {
 		if len(tools) != 1 || tools[0].GetName() != "acceptance_echo" || tools[0].GetDescription() != "Pure echo" || !tools[0].HasInputSchema() {
 			t.Fatal("tool schema or name dropped")
 		}
-		if len(schema) == 0 && len(tools[0].GetInputSchema().GetFields()) != 0 {
-			t.Fatal("empty object schema mutated")
-		}
+		testutil.False(t, len(schema) == 0 && len(tools[0].GetInputSchema().GetFields()) != 0, "empty object schema mutated")
 		supported := req.GetSettings().GetSupportedTools()
-		if len(supported) != 1 || supported[0] != warpapi.ToolType_CALL_MCP_TOOL {
-			t.Fatal("unexpected native tool capability")
-		}
+		testutil.False(t, len(supported) != 1 || supported[0] != warpapi.ToolType_CALL_MCP_TOOL, "unexpected native tool capability")
 	}
 }

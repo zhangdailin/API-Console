@@ -12,6 +12,7 @@ import (
 
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 const allPlanesCatalogResponse = `{"data":{"user":{"__typename":"UserOutput","user":{"workspaces":[{"featureModelChoice":{
@@ -59,15 +60,11 @@ func planesCatalogClient(t *testing.T, response string) *Client {
 			"agentMode", "planning", "coding", "cliAgent", "computerUseAgent",
 			"contextWindow { default max min isConfigurable }", "visionSupported",
 		} {
-			if !strings.Contains(request.Query, field) {
-				t.Errorf("catalog query does not request %q", field)
-			}
+			testutil.CheckFalsef(t, !strings.Contains(request.Query, field), "catalog query does not request %q", field)
 		}
 		// contextWindow is a direct LlmInfo field. Nesting it under spec is a
 		// GraphQL error and would fail every catalog read on a live account.
-		if strings.Contains(request.Query, "spec") {
-			t.Error("catalog query must not nest contextWindow under spec")
-		}
+		testutil.CheckFalse(t, strings.Contains(request.Query, "spec"), "catalog query must not nest contextWindow under spec")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(response))
 	}))
@@ -82,9 +79,7 @@ func catalogResponseWithChoices(choices string) string {
 func TestFetchModelChoicesReadsAllPlanesAndDedupes(t *testing.T) {
 	client := planesCatalogClient(t, allPlanesCatalogResponse)
 	choices, err := client.FetchModelChoices(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	want := []ModelChoice{
 		{ID: "agent-cli-exec", ContextWindow: 16000},
 		{ID: "agent-computer-model", ContextWindow: 8000},
@@ -100,9 +95,7 @@ func TestFetchModelChoicesReadsAllPlanesAndDedupes(t *testing.T) {
 	for _, choice := range want {
 		wantIDs = append(wantIDs, choice.ID)
 	}
-	if !slices.Equal(gotIDs, wantIDs) {
-		t.Fatalf("published union changed: got %v, want %v", gotIDs, wantIDs)
-	}
+	testutil.Falsef(t, !slices.Equal(gotIDs, wantIDs), "published union changed: got %v, want %v", gotIDs, wantIDs)
 	for i, choice := range choices {
 		if choice.ContextWindow != want[i].ContextWindow {
 			t.Errorf("%s: window = %d, want %d", choice.ID, choice.ContextWindow, want[i].ContextWindow)
@@ -143,9 +136,7 @@ func TestFetchModelChoicesContextWindowSelection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := planesCatalogClient(t, catalogResponseWithChoices(`{"id":"window-model","disableReason":null`+tc.spec+`}`))
 			choices, err := client.FetchModelChoices(t.Context())
-			if err != nil || len(choices) != 1 {
-				t.Fatalf("window metadata rejected an active model: %v", err)
-			}
+			testutil.Falsef(t, err != nil || len(choices) != 1, "window metadata rejected an active model: %v", err)
 			if choices[0].ContextWindow != tc.want {
 				t.Fatalf("window = %d, want %d", choices[0].ContextWindow, tc.want)
 			}
@@ -156,14 +147,10 @@ func TestFetchModelChoicesContextWindowSelection(t *testing.T) {
 func TestCatalogObservationRecordsAndClearsWindows(t *testing.T) {
 	client := planesCatalogClient(t, allPlanesCatalogResponse)
 	observation, err := client.observeCatalog(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	acc := testAccount()
 	acc.WarpModelWindows = map[string]int{"stale-model": 1}
-	if !observation.Record(acc, time.Now()) {
-		t.Fatal("successful observation was not recorded")
-	}
+	testutil.True(t, observation.Record(acc, time.Now()), "successful observation was not recorded")
 	want := map[string]int{
 		"agent-cli-exec": 16000, "agent-computer-model": 8000, "coding-model": 32000,
 		"planning-model": 64000, "shared-model": 200000,
@@ -174,9 +161,7 @@ func TestCatalogObservationRecordsAndClearsWindows(t *testing.T) {
 
 	withoutWindows := planesCatalogClient(t, catalogResponseWithChoices(`{"id":"observed-model","disableReason":null}`))
 	emptyObservation, err := withoutWindows.observeCatalog(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	acc = testAccount()
 	acc.WarpModelWindows = map[string]int{"stale-model": 1}
 	if !emptyObservation.Record(acc, time.Now()) || acc.WarpModelWindows != nil {
@@ -193,19 +178,13 @@ func TestCapabilitiesContextWindowsObservedOnly(t *testing.T) {
 		"model-a": 200000, "model-b": 0, "auto": 1000, "cli-agent": 5000,
 	}}
 	input, output := caps.ContextWindows(acc)
-	if !reflect.DeepEqual(input, map[string]int{"model-a": 200000}) {
-		t.Fatalf("context windows = %v", input)
-	}
-	if output != nil {
-		t.Fatalf("warp declares no output budget, got %v", output)
-	}
+	testutil.Falsef(t, !reflect.DeepEqual(input, map[string]int{"model-a": 200000}), "context windows = %v", input)
+	testutil.Falsef(t, output != nil, "warp declares no output budget, got %v", output)
 	if _, ok := input["model-missing"]; ok {
 		t.Fatal("a window was invented for a model that was never observed")
 	}
 	input["model-a"] = 1
-	if acc.WarpModelWindows["model-a"] != 200000 {
-		t.Fatal("capability read exposed the account's mutable window map")
-	}
+	testutil.False(t, acc.WarpModelWindows["model-a"] != 200000, "capability read exposed the account's mutable window map")
 	if input, output := caps.ContextWindows(&store.Account{}); input != nil || output != nil {
 		t.Fatalf("empty observation produced budgets: %v %v", input, output)
 	}
@@ -223,27 +202,19 @@ func TestCatalogPublishesObservedVisionForFreshExactModels(t *testing.T) {
 		{"id":"conflicting-model","visionSupported":true},
 		{"id":"auto","visionSupported":true}`))
 	observation, err := client.observeCatalog(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	acc := testAccount()
 	acc.WarpModelVision = map[string]bool{"old-model": true}
-	if !observation.Record(acc, time.Now()) {
-		t.Fatal("successful catalog was not recorded")
-	}
+	testutil.True(t, observation.Record(acc, time.Now()), "successful catalog was not recorded")
 	want := map[string]bool{"vision-model": true, "text-model": false, "conflicting-model": false}
 	if got := provider.ImageSupport("warp", acc); !reflect.DeepEqual(got, want) {
 		t.Fatalf("published image support = %v, want %v", got, want)
 	}
 	acc.WarpModelVision["Vision-Model"] = true
 	got := provider.ImageSupport("warp", acc)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("an ID outside the exact catalog was published: %v", got)
-	}
+	testutil.Falsef(t, !reflect.DeepEqual(got, want), "an ID outside the exact catalog was published: %v", got)
 	got["vision-model"] = false
-	if !acc.WarpModelVision["vision-model"] {
-		t.Fatal("capability projection exposed mutable account state")
-	}
+	testutil.True(t, acc.WarpModelVision["vision-model"], "capability projection exposed mutable account state")
 	acc.WarpModelsSyncedAt = time.Now().Add(-2 * provider.HealthRefreshInterval)
 	if got := provider.ImageSupport("warp", acc); got != nil {
 		t.Fatalf("published stale image support: %v", got)

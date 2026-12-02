@@ -22,8 +22,7 @@ func TestHandleKeysCreatesAndUpdatesPolicy(t *testing.T) {
 	expiresAt := time.Now().UTC().Add(2 * time.Hour).Truncate(time.Second)
 	createBody := fmt.Sprintf("{\"name\":\"client\",\"allowed_models\":[\" GROK-4.6 \",\"grok-4.6\",\"grok-imagine-video\"],\"rpm_limit\":12,\"expires_at\":%q}", expiresAt.Format(time.RFC3339))
 	createReq := httptest.NewRequest(http.MethodPost, "/api/keys", strings.NewReader(createBody))
-	createRec := httptest.NewRecorder()
-	a.HandleKeys(createRec, createReq)
+	createRec := testutil.RecordResponse(createReq, a.HandleKeys)
 	testutil.Equal(t, createRec.Code, http.StatusCreated)
 	var created CreateKeyResponse
 	testutil.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created), "decode create response: %v")
@@ -34,8 +33,7 @@ func TestHandleKeysCreatesAndUpdatesPolicy(t *testing.T) {
 		fmt.Sprintf("/api/keys/%d", created.ID),
 		strings.NewReader("{\"allowed_models\":[],\"rpm_limit\":0,\"expires_at\":null}"),
 	)
-	patchRec := httptest.NewRecorder()
-	a.HandleKeyByID(patchRec, patchReq)
+	patchRec := testutil.RecordResponse(patchReq, a.HandleKeyByID)
 	testutil.Equal(t, patchRec.Code, http.StatusOK)
 	var updated store.ApiKey
 	testutil.NoError(t, json.Unmarshal(patchRec.Body.Bytes(), &updated), "decode patch response: %v")
@@ -58,8 +56,7 @@ func TestHandleKeysRejectsInvalidPolicyLimits(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/keys", strings.NewReader(tt.body))
-			rec := httptest.NewRecorder()
-			a.HandleKeys(rec, req)
+			rec := testutil.RecordResponse(req, a.HandleKeys)
 			testutil.Equal(t, rec.Code, http.StatusBadRequest)
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"orchids-api/internal/warpproto"
 	"strings"
 	"unicode/utf8"
 
@@ -32,7 +33,7 @@ type streamResult struct {
 	Complete      bool
 	ToolRequested bool
 	Events        int
-	Usage         probeUsage
+	Usage         warpproto.Measurement
 }
 
 // buildProbeRequest never reads the environment, filesystem, clock, or history.
@@ -40,63 +41,15 @@ func buildProbeRequest(model string) ([]byte, error) {
 	if validateGenerationPolicy(true, true, model, 0) != nil || strings.TrimSpace(model) != model || len(model) > 256 || !utf8.ValidString(model) || strings.ContainsAny(model, "\r\n\x00") {
 		return nil, errors.New("invalid probe model")
 	}
-	no := false
-	empty := ""
-	platform, shell := "Linux", "sh"
-	autonomy, isolation := warpapi.AutonomyLevel_SUPERVISED, warpapi.IsolationLevel_SANDBOX
-	settings := warpapi.Request_Settings_builder{
-		ModelConfig:                 warpapi.Request_Settings_ModelConfig_builder{Base: &model}.Build(),
-		RulesEnabled:                &no,
-		WebContextRetrievalEnabled:  &no,
-		SupportsParallelToolCalls:   &no,
-		UseAnthropicTextEditorTools: &no,
-		PlanningEnabled:             &no,
-		WarpDriveContextEnabled:     &no,
-		SupportsCreateFiles:         &no,
-		// An empty list permits ANY tool. This passive fence advertises no
-		// executable tool; suggestions are also disabled explicitly below.
-		SupportedTools:                             []warpapi.ToolType{warpapi.ToolType_SUGGEST_PROMPT},
-		SupportedCliAgentTools:                     []warpapi.ToolType{warpapi.ToolType_SUGGEST_PROMPT},
-		SupportsLongRunningCommands:                &no,
-		ShouldPreserveFileContentInHistory:         &no,
-		SupportsTodosUi:                            &no,
-		SupportsLinkedCodeBlocks:                   &no,
-		SupportsStartedChildTaskMessage:            &no,
-		SupportsSuggestPrompt:                      &no,
-		SupportsReadImageFiles:                     &no,
-		SupportsReasoningMessage:                   &no,
-		AutonomyLevel:                              &autonomy,
-		IsolationLevel:                             &isolation,
-		WebSearchEnabled:                           &no,
-		SupportsV4AFileDiffs:                       &no,
-		SupportsSummarizationViaMessageReplacement: &no,
-		SupportsBundledSkills:                      &no,
-		SupportsResearchAgent:                      &no,
-		SupportsOrchestrationV2:                    &no,
-		SupportsBackgroundComputerUse:              &no,
-		SupportsOrchestrationRunners:               &no,
-		SupportsCreateFileOverwrite:                &no,
-		SupportsStoredScreenshots:                  &no,
-	}.Build()
-	query := probePrompt
-	agent := warpapi.AgentType_AGENT_TYPE_PRIMARY
 	request := warpapi.Request_builder{
 		TaskContext: warpapi.Request_TaskContext_builder{}.Build(),
 		Input: warpapi.Request_Input_builder{
-			Context: warpapi.InputContext_builder{
-				Directory:       warpapi.InputContext_Directory_builder{Pwd: &empty, Home: &empty, PwdFileSymbolsIndexed: &no}.Build(),
-				OperatingSystem: warpapi.InputContext_OperatingSystem_builder{Platform: &platform, Distribution: &empty}.Build(),
-				Shell:           warpapi.InputContext_Shell_builder{Name: &shell, Version: &empty}.Build(),
-			}.Build(),
+			Context: warpproto.InputContext(nil),
 			UserInputs: warpapi.Request_Input_UserInputs_builder{
-				Inputs: []*warpapi.Request_Input_UserInputs_UserInput{
-					warpapi.Request_Input_UserInputs_UserInput_builder{
-						UserQuery: warpapi.Request_Input_UserQuery_builder{Query: &query, Mode: warpapi.UserQueryMode_builder{}.Build(), IntendedAgent: &agent}.Build(),
-					}.Build(),
-				},
+				Inputs: []*warpapi.Request_Input_UserInputs_UserInput{warpproto.PrimaryText(probePrompt)},
 			}.Build(),
 		}.Build(),
-		Settings: settings,
+		Settings: warpproto.TextSettings(model),
 		Metadata: warpapi.Request_Metadata_builder{}.Build(),
 	}.Build()
 	return proto.MarshalOptions{Deterministic: true}.Marshal(request)
@@ -147,7 +100,7 @@ func readProbeStreamForModel(source io.Reader, expectedModel string) (streamResu
 		case warpapi.ResponseEvent_Init_case:
 			return nil
 		case warpapi.ResponseEvent_Finished_case:
-			usage, err := extractProbeUsage(event.GetFinished())
+			usage, err := warpproto.Parse(event.GetFinished())
 			if err != nil {
 				return err
 			}

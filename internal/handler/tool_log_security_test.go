@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"orchids-api/internal/config"
+	"orchids-api/internal/testutil"
 )
 
 func TestRejectedToolsNeverLogArgumentsOrUntrustedNames(t *testing.T) {
@@ -24,14 +25,8 @@ func TestRejectedToolsNeverLogArgumentsOrUntrustedNames(t *testing.T) {
 	} {
 		buffer.Reset()
 		h := &streamHandler{config: &config.Config{DebugEnabled: true}, allowedToolNames: map[string]struct{}{"declared": {}}, disallowToolCalls: tc.gate}
-		if h.shouldAcceptToolCall(toolCall{name: tc.name, input: tc.input}) {
-			t.Fatal("rejected fixture was accepted")
-		}
-		if strings.Contains(buffer.String(), "secret-") {
-			t.Fatal("rejected tool secrets reached debug log")
-		}
-		if !strings.Contains(buffer.String(), "input_bytes=") {
-			t.Fatal("safe diagnostic metadata missing")
-		}
+		testutil.False(t, h.shouldAcceptToolCall(toolCall{name: tc.name, input: tc.input}), "rejected fixture was accepted")
+		testutil.False(t, strings.Contains(buffer.String(), "secret-"), "rejected tool secrets reached debug log")
+		testutil.True(t, strings.Contains(buffer.String(), "input_bytes="), "safe diagnostic metadata missing")
 	}
 }

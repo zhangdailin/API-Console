@@ -28,8 +28,7 @@ func TestHandleKeysCreateBillingLimitEnforcesReservation(t *testing.T) {
 	const limit int64 = 5_000_000_000 // 0.50 USD
 	createReq := httptest.NewRequest(http.MethodPost, "/api/keys",
 		strings.NewReader(fmt.Sprintf(`{"name":"metered","billing_limit_usd_ticks":%d}`, limit)))
-	createRec := httptest.NewRecorder()
-	a.HandleKeys(createRec, createReq)
+	createRec := testutil.RecordResponse(createReq, a.HandleKeys)
 	testutil.Equal(t, createRec.Code, http.StatusCreated)
 	var created CreateKeyResponse
 	testutil.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created), "decode create response: %v")
@@ -84,8 +83,7 @@ func TestHandleKeyBillingLimitUpdateTakesEffect(t *testing.T) {
 	// A PATCH carrying only the billing limit must be accepted.
 	patchReq := httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/keys/%d", key.ID),
 		strings.NewReader(`{"billing_limit_usd_ticks":1000}`))
-	patchRec := httptest.NewRecorder()
-	a.HandleKeyByID(patchRec, patchReq)
+	patchRec := testutil.RecordResponse(patchReq, a.HandleKeyByID)
 	testutil.Equal(t, patchRec.Code, http.StatusOK)
 	var updated store.ApiKey
 	testutil.NoError(t, json.Unmarshal(patchRec.Body.Bytes(), &updated), "decode patch response: %v")
@@ -97,7 +95,6 @@ func TestHandleKeyBillingLimitUpdateTakesEffect(t *testing.T) {
 
 	// A PATCH with no policy field at all is still rejected.
 	emptyReq := httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/keys/%d", key.ID), strings.NewReader(`{}`))
-	emptyRec := httptest.NewRecorder()
-	a.HandleKeyByID(emptyRec, emptyReq)
+	emptyRec := testutil.RecordResponse(emptyReq, a.HandleKeyByID)
 	testutil.Equal(t, emptyRec.Code, http.StatusBadRequest)
 }

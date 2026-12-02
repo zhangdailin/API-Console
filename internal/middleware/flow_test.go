@@ -31,20 +31,14 @@ func TestFlowTrackerTracksAdmittedStreamAndCompletion(t *testing.T) {
 	<-entered
 	<-events
 	snapshot := tracker.Snapshot("cline")
-	if len(snapshot.Routes) != 3 {
-		t.Fatalf("scope: %+v", snapshot)
-	}
+	testutil.Falsef(t, len(snapshot.Routes) != 3, "scope: %+v", snapshot)
 	route := snapshot.Routes[1]
-	if route.Active != 1 || route.Started != 1 || route.Completed != 0 {
-		t.Fatalf("start: %+v", route)
-	}
+	testutil.Falsef(t, route.Active != 1 || route.Started != 1 || route.Completed != 0, "start: %+v", route)
 	close(finish)
 	<-done
 	<-events
 	route = tracker.Snapshot("cline").Routes[1]
-	if route.Active != 0 || route.Started != 1 || route.Completed != 1 {
-		t.Fatalf("finish: %+v", route)
-	}
+	testutil.Falsef(t, route.Active != 0 || route.Started != 1 || route.Completed != 1, "finish: %+v", route)
 }
 
 // The traffic screen validates a fixed channel set. A hidden channel must not
@@ -58,9 +52,7 @@ func TestFlowSnapshotExcludesHiddenChannels(t *testing.T) {
 	testutil.True(t, reached, "a hidden channel's request must still be served")
 	snapshot := tracker.Snapshot("")
 	for _, route := range snapshot.Routes {
-		if route.Channel == "doubao" {
-			t.Fatalf("hidden channel leaked into the traffic snapshot: %+v", route)
-		}
+		testutil.Falsef(t, route.Channel == "doubao", "hidden channel leaked into the traffic snapshot: %+v", route)
 	}
 	if _, found := snapshot.Nodes["doubao"]; found {
 		t.Fatal("hidden channel leaked into the traffic nodes")
@@ -78,9 +70,7 @@ func TestFlowTrackerIgnoresResourcesAndReleasesAfterPanic(t *testing.T) {
 	}()
 	for _, row := range tracker.Snapshot("").Routes {
 		if row.Channel == "grok" && row.Protocol == "messages" {
-			if row.Active != 0 || row.Started != 1 || row.Completed != 1 {
-				t.Fatalf("panic leaked activity: %+v", row)
-			}
+			testutil.Falsef(t, row.Active != 0 || row.Started != 1 || row.Completed != 1, "panic leaked activity: %+v", row)
 		} else if row.Started != 0 {
 			t.Fatalf("resource counted as inference: %+v", row)
 		}
@@ -105,18 +95,14 @@ func TestFlowRatesUseObservedUsageWithoutDoubleCounting(t *testing.T) {
 	if route.InputTokens != 100 || route.OutputTokens != 50 || route.TPS != 150.0/flowRateSeconds {
 		t.Fatalf("repeated final usage was counted twice: %+v", route)
 	}
-	if route.InputTPS != 100.0/flowRateSeconds || route.OutputTPS != 50.0/flowRateSeconds {
-		t.Fatalf("input/output rates: %+v", route)
-	}
+	testutil.Falsef(t, route.InputTPS != 100.0/flowRateSeconds || route.OutputTPS != 50.0/flowRateSeconds, "input/output rates: %+v", route)
 	tracker.mu.Lock()
 	for i := range tracker.routes["cline:responses"].buckets {
 		tracker.routes["cline:responses"].buckets[i].second -= flowRateSeconds + 1
 	}
 	tracker.mu.Unlock()
 	route = tracker.Snapshot("cline").Routes[1]
-	if route.QPS != 0 || route.TPS != 0 || !route.UsageAvailable {
-		t.Fatalf("idle rates did not decay: %+v", route)
-	}
+	testutil.Falsef(t, route.QPS != 0 || route.TPS != 0 || !route.UsageAvailable, "idle rates did not decay: %+v", route)
 }
 
 func TestFlowMetricsSeparateGenerationVisibleAndNonStream(t *testing.T) {
@@ -131,9 +117,7 @@ func TestFlowMetricsSeparateGenerationVisibleAndNonStream(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Write([]byte(": keepalive\n\ndata: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n"))
 		before := tracker.Snapshot("cline").Nodes["cline"]
-		if before.Waiting != 1 || before.Responding != 0 {
-			t.Fatalf("control frame counted as output: %+v", before)
-		}
+		testutil.Falsef(t, before.Waiting != 1 || before.Responding != 0, "control frame counted as output: %+v", before)
 		w.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"thinking\"}}]}\n\n"))
 		if progress := tracker.Snapshot("cline").Nodes["responses"]; progress.Waiting != 0 || progress.Responding != 1 || progress.LongestActiveMS < 0 {
 			t.Fatalf("missing progress: %+v", progress)
@@ -340,18 +324,12 @@ func TestFlowInputRateIsLiveFromMessageStart(t *testing.T) {
 func TestEncodedFlowSnapshotsAreSharedOnlyForTheirScope(t *testing.T) {
 	tracker := NewFlowTracker()
 	initial, err := tracker.SnapshotJSON("cline", time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	tracker.Track(func(http.ResponseWriter, *http.Request) {})(httptest.NewRecorder(), httptest.NewRequest("POST", "/cline/v1/chat/completions", nil))
 	shared, err := tracker.SnapshotJSON("cline", time.Hour)
-	if err != nil || shared != initial {
-		t.Fatalf("subscriber did not reuse the frame: %v", err)
-	}
+	testutil.Falsef(t, err != nil || shared != initial, "subscriber did not reuse the frame: %v", err)
 	updated, err := tracker.SnapshotJSON("cline", 0)
-	if err != nil || !strings.Contains(updated, `"started":1`) {
-		t.Fatalf("fresh frame omitted the request: %v", err)
-	}
+	testutil.Falsef(t, err != nil || !strings.Contains(updated, `"started":1`), "fresh frame omitted the request: %v", err)
 	other, err := tracker.SnapshotJSON("warp", time.Hour)
 	if err != nil || strings.Contains(other, `"channel":"cline"`) || strings.Contains(other, `"started":1`) {
 		t.Fatalf("subscriber received a different scope: %v", err)

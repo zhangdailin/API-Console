@@ -4,6 +4,8 @@ import (
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/proto"
 	"testing"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestUsageStreamContractPreservesRawComponents(t *testing.T) {
@@ -17,9 +19,7 @@ func TestUsageStreamContractPreservesRawComponents(t *testing.T) {
 		t.Fatalf("stream contract changed raw components: %v", stream)
 	}
 	raw := usage.event()
-	if len(raw) != 4 || raw["inputTokens"] != 130 {
-		t.Fatalf("diagnostics must remain raw numeric observations: %v", raw)
-	}
+	testutil.Falsef(t, len(raw) != 4 || raw["inputTokens"] != 130, "diagnostics must remain raw numeric observations: %v", raw)
 	if _, exists := raw["inputTokensSemantics"]; exists {
 		t.Fatal("semantic marker leaked into numeric diagnostics")
 	}
@@ -41,9 +41,7 @@ func TestUsageStreamContractPreservesUnknownAndExplicitZero(t *testing.T) {
 func TestUsageStreamContractDoesNotReinterpretLegacyTotalInput(t *testing.T) {
 	usage := observedUsage{Source: "legacy_request_usage", InputTokens: usageTestPtr(uint64(300))}
 	stream := usage.streamUsageEvent()
-	if len(stream) != 1 || stream["inputTokens"] != 300 {
-		t.Fatalf("legacy total_input must remain unmarked: %v", stream)
-	}
+	testutil.Falsef(t, len(stream) != 1 || stream["inputTokens"] != 300, "legacy total_input must remain unmarked: %v", stream)
 }
 
 func TestUsageStreamContractOmitsUnrepresentableCount(t *testing.T) {
@@ -52,9 +50,7 @@ func TestUsageStreamContractOmitsUnrepresentableCount(t *testing.T) {
 	if _, present := stream["inputTokens"]; present {
 		t.Fatalf("overflowing count was converted to an int: %v", stream)
 	}
-	if stream["outputTokens"] != 506 {
-		t.Fatalf("overflowing input discarded independent output: %v", stream)
-	}
+	testutil.Falsef(t, stream["outputTokens"] != 506, "overflowing input discarded independent output: %v", stream)
 }
 
 func TestUsageIncompleteContributorsRemainNonAuthoritative(t *testing.T) {
@@ -63,9 +59,7 @@ func TestUsageIncompleteContributorsRemainNonAuthoritative(t *testing.T) {
 		"partial":  warpapi.InferenceUsage_builder{TokenCount: warpapi.TokenCount_builder{Output: proto.Uint64(1)}.Build()}.Build(),
 	}}.Build())
 	u, err := extractUsage(finish)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if !u.IncompleteContributors || u.streamUsageEvent()["inputTokensIncomplete"] != true || u.event()["outputTokens"] != 507 {
 		t.Fatal("partial category lost missingness or observation")
 	}

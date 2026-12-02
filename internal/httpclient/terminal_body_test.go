@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestTerminalDrainInterruptsBlockedReader(t *testing.T) {
@@ -49,9 +51,7 @@ func TestTerminalDrainInterruptsBlockedReader(t *testing.T) {
 func TestTerminalDrainBoundsExcessiveTail(t *testing.T) {
 	body := &countedTerminalBody{Reader: strings.NewReader(strings.Repeat("x", 512<<10))}
 	DrainTerminalResponse(t.Context(), &http.Response{ProtoMajor: 1, Body: body})
-	if body.bytes > (256<<10)+1 || !body.closed {
-		t.Fatal("terminal cleanup exceeded byte budget or kept an incomplete body open")
-	}
+	testutil.False(t, body.bytes > (256<<10)+1 || !body.closed, "terminal cleanup exceeded byte budget or kept an incomplete body open")
 }
 
 type countedTerminalBody struct {
@@ -78,18 +78,14 @@ func TestTerminalDrainPreservesHTTP1ConnectionReuse(t *testing.T) {
 		ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused }})
 		r, _ := http.NewRequestWithContext(ctx, "GET", server.URL, nil)
 		resp, err := client.Do(r)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if _, err := io.ReadFull(resp.Body, make([]byte, len("terminal\n"))); err != nil {
 			t.Fatal(err)
 		}
 		DrainTerminalResponse(ctx, resp)
 		resp.Body.Close()
 	}
-	if !reused {
-		t.Fatal("small terminal tails discarded HTTP/1 keepalive")
-	}
+	testutil.True(t, reused, "small terminal tails discarded HTTP/1 keepalive")
 }
 
 func TestTerminalDrainReadRules(t *testing.T) {

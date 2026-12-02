@@ -168,14 +168,10 @@ func TestApplyChatHeadersMatches584AndRefreshesIdentity(t *testing.T) {
 			if len(value) != 32 || validWorkBuddyTraceID(value) == "" || value[12] != '7' || !strings.ContainsRune("89ab", rune(value[16])) {
 				t.Fatalf("%s invalid UUIDv7: %q", key, value)
 			}
-			if previous != nil && previous.Get(key) == h.Get(key) {
-				t.Errorf("%s reused across attempts", key)
-			}
+			testutil.CheckFalsef(t, previous != nil && previous.Get(key) == h.Get(key), "%s reused across attempts", key)
 		}
 		trace, span := h.Get("X-Trace-ID"), h.Get("X-B3-SpanId")
-		if len(span) != 16 || validWorkBuddyTraceID(span) == "" {
-			t.Fatalf("invalid span %q", span)
-		}
+		testutil.Falsef(t, len(span) != 16 || validWorkBuddyTraceID(span) == "", "invalid span %q", span)
 		testutil.Equal(t, h.Get("X-Request-ID"), h.Get("X-Conversation-Message-ID"))
 		testutil.Equal(t, h.Get("X-Root-Request-ID"), h.Get("X-Conversation-Request-ID"))
 		testutil.Equal(t, h.Get("X-B3-TraceId"), trace)

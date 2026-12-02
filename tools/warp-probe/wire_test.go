@@ -107,6 +107,18 @@ func TestReadProbeStreamTextAndCompletion(t *testing.T) {
 	}
 }
 
+func TestReadProbeStreamCountsLinkedCharges(t *testing.T) {
+	done := probeTestDone()
+	inference := warpapi.InferenceUsage_builder{TokenCount: warpapi.TokenCount_builder{Input: new(uint64(7))}.Build()}.Build()
+	charged := warpapi.ChargedUsage_builder{ClaudeLinkedBillingInferenceUsage: map[string]*warpapi.InferenceUsage{"private": inference}}.Build()
+	done.GetFinished().SetRequestCharges(warpapi.RequestCharges_builder{UsageByCategory: map[string]*warpapi.ChargedUsage{"linked": charged}}.Build())
+	result, err := readProbeStream(strings.NewReader(probeTestSSE(t, done)))
+	usage := result.Usage
+	if err != nil || !result.Complete || usage.Source != "request_charges" || usage.InputTokens == nil || *usage.InputTokens != 7 {
+		t.Fatalf("linked request usage was lost: %+v, %v", usage, err)
+	}
+}
+
 func TestReadProbeStreamSnapshotAndUTF8(t *testing.T) {
 	message := probeTestOutput("unicode", "好")
 	event := probeTestAction(warpapi.ClientAction_builder{CreateTask: warpapi.ClientAction_CreateTask_builder{Task: warpapi.Task_builder{Messages: []*warpapi.Message{message}}.Build()}.Build()}.Build())

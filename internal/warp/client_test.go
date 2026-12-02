@@ -18,6 +18,7 @@ import (
 	"orchids-api/internal/prompt"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -67,13 +68,9 @@ func TestUnsupportedRejectedBeforeNetwork(t *testing.T) {
 		c := NewFromAccount(&store.Account{WarpRefreshToken: "expired"}, testConfig(s.URL))
 		err := c.SendRequestWithPayload(context.Background(), r, nil, nil)
 		var app *apperrors.AppError
-		if !errors.As(err, &app) || app.HTTPStatus != 400 {
-			t.Fatalf("case %d not rejected as 400: %v", i, err)
-		}
+		testutil.Falsef(t, !errors.As(err, &app) || app.HTTPStatus != 400, "case %d not rejected as 400: %v", i, err)
 	}
-	if calls.Load() != 0 {
-		t.Fatal("unsupported input reached network")
-	}
+	testutil.False(t, calls.Load() != 0, "unsupported input reached network")
 }
 func TestGenerationExactRequestAndSafeEmission(t *testing.T) {
 	stream := testSSE(t, testMessages(testOutput("m", "safe answer"))) + testSSE(t, testDone())
@@ -110,38 +107,28 @@ func TestToolFailureDoesNotLeakPartialOrReplay(t *testing.T) {
 	emitted := false
 	err := NewFromAccount(testAccount(), testConfig(s.URL)).SendRequestWithPayload(context.Background(), testRequest(), func(upstream.SSEMessage) { emitted = true }, nil)
 	var app *apperrors.AppError
-	if !errors.As(err, &app) || app.HTTPStatus != 502 || calls.Load() != 1 || emitted {
-		t.Fatal("unsafe output or generation replay")
-	}
+	testutil.False(t, !errors.As(err, &app) || app.HTTPStatus != 502 || calls.Load() != 1 || emitted, "unsafe output or generation replay")
 }
 func TestCatalogOnlyEnabledExactFreshModels(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/graphql/v2" {
-			t.Error("wrong catalog path")
-		}
+		testutil.CheckFalse(t, r.URL.Path != "/graphql/v2", "wrong catalog path")
 		_, _ = w.Write([]byte(`{"data":{"user":{"__typename":"UserOutput","user":{"workspaces":[{"featureModelChoice":{"agentMode":{"choices":[{"id":"model-a","disableReason":null},{"id":"model-b","disableReason":"upgrade"},{"id":"model-a"},{"id":"auto"},{"id":"all"},{"id":"warp-auto"}]}}}]}}}}`))
 	}))
 	defer s.Close()
 	choices, err := NewFromAccount(testAccount(), testConfig(s.URL)).FetchModelChoices(t.Context())
-	if err != nil || len(choices) != 1 || choices[0].ID != "model-a" {
-		t.Fatal("catalog not filtered")
-	}
+	testutil.False(t, err != nil || len(choices) != 1 || choices[0].ID != "model-a", "catalog not filtered")
 	acc := testAccount()
 	if !(capabilities{}).SupportsModel(acc, "model-a") || (capabilities{}).SupportsModel(acc, "MODEL-A") || (capabilities{}).SupportsModel(nil, "model-a") {
 		t.Fatal("non-exact snapshot")
 	}
 	acc.WarpModelsSyncedAt = time.Now().Add(-provider.HealthRefreshInterval - time.Second)
-	if (capabilities{}).SupportsModel(acc, "model-a") || len(catalogPort().LastKnown(acc)) != 0 {
-		t.Fatal("stale fallback allowed")
-	}
+	testutil.False(t, (capabilities{}).SupportsModel(acc, "model-a") || len(catalogPort().LastKnown(acc)) != 0, "stale fallback allowed")
 }
 func TestGenerationCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err := NewFromAccount(testAccount(), testConfig("http://127.0.0.1:1")).SendRequestWithPayload(ctx, testRequest(), nil, nil)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("lost cancellation: %v", err)
-	}
+	testutil.Falsef(t, !errors.Is(err, context.Canceled), "lost cancellation: %v", err)
 }
 func TestRedactedErrorsAndRedirect(t *testing.T) {
 	forwarded := false

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestFreeQuotaCooldownRequiresExplicitRejection(t *testing.T) {
@@ -38,24 +39,14 @@ func TestFreeQuotaCooldownRequiresExplicitRejection(t *testing.T) {
 			acc.ID, acc.TeamID = 0, t.Name()
 			acc.GrokModels, acc.GrokModelsSyncedAt = []string{"grok-4.7", "grok-4.6"}, time.Now()
 			ctx := context.Background()
-			if err := h.lb.Store.CreateAccount(ctx, acc); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, h.lb.Store.CreateAccount(ctx, acc))
 			_, err := h.buildClient().doResponsesAt(ctx, acc, "/responses", map[string]any{"model": "grok-4.7", "input": "hello"})
-			if upstreamStatus(err) != tc.status {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			testutil.Falsef(t, upstreamStatus(err) != tc.status, "unexpected error: %v", err)
 			saved, err := h.lb.Store.GetAccount(ctx, acc.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			hold := store.ModelCooldownRemaining(saved, "grok-4.7", time.Now())
-			if tc.wantHold && hold < 23*time.Hour {
-				t.Fatalf("explicit refusal not retained: %v", hold)
-			}
-			if !tc.wantHold && hold > time.Minute {
-				t.Fatalf("non-exhaustion error created long cooldown: %v", hold)
-			}
+			testutil.Falsef(t, tc.wantHold && hold < 23*time.Hour, "explicit refusal not retained: %v", hold)
+			testutil.Falsef(t, !tc.wantHold && hold > time.Minute, "non-exhaustion error created long cooldown: %v", hold)
 			if !saved.GrokFreeQuota.ResetAt.IsZero() || store.ModelCooldownRemaining(saved, "grok-4.6", time.Now()) > 0 {
 				t.Fatal("model refusal poisoned unrelated models")
 			}

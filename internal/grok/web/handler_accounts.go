@@ -7,9 +7,12 @@ import (
 	"orchids-api/internal/grok/grokbase"
 	"orchids-api/internal/grok/ratelimit"
 	"orchids-api/internal/store"
+	"slices"
 	"strings"
 	"time"
 )
+
+const requestModel grokbase.ModelScope = ProviderWeb
 
 func (h *Handler) openChatAccountSessionForModel(ctx context.Context, spec ModelSpec) (*chatAccountSession, error) {
 	return h.openChatAccountSessionForModelExcluding(ctx, nil, spec)
@@ -48,35 +51,6 @@ func (h *Handler) openChatAccountSessionExcludingWithPools(ctx context.Context, 
 	return h.openChatAccountSessionExcludingWithPoolsAndFilter(ctx, excludeIDs, poolCandidates, nil)
 }
 
-// modelScopeKey carries the model a request is for, so account selection can
-// skip an account that is cooling down for THAT model while still using it for
-// the account's other models.
-type modelScopeKey struct{}
-
-// WithRequestModel records the model on the request context for account
-// selection. It is threaded through the existing context so no selector
-// signature has to change.
-func WithRequestModel(ctx context.Context, modelID string) context.Context {
-	normalized := normalizeModelID(modelID)
-	if normalized == "" {
-		return ctx
-	}
-	return context.WithValue(ctx, modelScopeKey{}, normalized)
-}
-
-func requestModelFromContext(ctx context.Context) string {
-	model, _ := ctx.Value(modelScopeKey{}).(string)
-	return model
-}
-
-// accountUsableForModel reports whether the account may serve the current
-// request's model. The model-scoped cooldown is the persisted verdict of a
-// per-model failure: a throttled model must not remove the account's other
-// models from the pool.
-func accountUsableForModel(ctx context.Context, acc *store.Account) bool {
-	return grokbase.AccountUsableForModel(acc, requestModelFromContext(ctx))
-}
-
 func (h *Handler) openChatAccountSessionExcludingWithPoolsAndFilter(ctx context.Context, excludeIDs []int64, poolCandidates []string, extraFilter func(*store.Account) bool) (*chatAccountSession, error) {
 	if h.lb == nil {
 		return nil, fmt.Errorf("load balancer not configured")
@@ -92,13 +66,13 @@ func (h *Handler) openChatAccountSessionExcludingWithPoolsAndFilter(ctx context.
 		if !acc.IsGrokWeb() {
 			return false
 		}
-		if !accountUsableForModel(ctx, acc) {
+		if !requestModel.Allows(ctx, acc) {
 			return false
 		}
 		return extraFilter == nil || extraFilter(acc)
 	}
-	if pinnedID := h.affinityAccount(ctx, ProviderWeb); pinnedID != 0 && !containsAccountID(excludeIDs, pinnedID) && h.lb.Store != nil {
-		if pinned, getErr := h.lb.Store.GetAccount(ctx, pinnedID); getErr == nil && pinned != nil && accountAffinityUsable(pinned) && h.accountCapacityAvailable(pinned) && ssoFilter(pinned) {
+	if pinnedID := h.affinity.Account(ctx, h.affinityStore(), ProviderWeb); pinnedID != 0 && !slices.Contains(excludeIDs, pinnedID) && h.lb.Store != nil {
+		if pinned, getErr := h.lb.Store.GetAccount(ctx, pinnedID); getErr == nil && pinned != nil && grokbase.AccountAffinityUsable(pinned) && h.accountCapacityAvailable(pinned) && ssoFilter(pinned) {
 			raw := grokSSOTokenRaw(pinned)
 			if NormalizeSSOToken(raw) != "" {
 				if release, reserved := h.reserveAccount(ctx, pinned); reserved {
@@ -144,7 +118,7 @@ func (h *Handler) openChatAccountSessionExcludingWithPoolsAndFilter(ctx context.
 	if NormalizeSSOToken(raw) == "" {
 		return nil, fmt.Errorf("grok account token is empty")
 	}
-	h.bindAffinity(ctx, ProviderWeb, acc.ID)
+	h.affinity.Bind(ctx, h.affinityStore(), ProviderWeb, acc.ID)
 	release, reserved := h.reserveAccount(ctx, acc)
 	if !reserved {
 		return h.openChatAccountSessionExcludingWithPoolsAndFilter(ctx, append(excludeIDs, acc.ID), poolCandidates, extraFilter)

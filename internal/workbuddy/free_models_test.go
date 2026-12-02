@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"testing"
 )
 
@@ -42,12 +43,8 @@ func TestCreditsAreNotOverriddenByPromotionRules(t *testing.T) {
 		`{"id":"arbitrary-model","credits":"x0.00","model_promotions":[{"enabled":false,"kind":"discount","priority":999,"discount":{"factor":1,"discountedCredits":"x0.03"},"schedule":{"validUntil":"2000-01-01T00:00:00Z"}}]}`,
 		`{"id":"paid","credits":"x0.03","model_promotions":[{"enabled":true,"kind":"discount","discount":{"factor":0,"discountedCredits":"0x"}}]}`,
 	}
-	if !IsFreeModelInCatalog(rows, "arbitrary-model") {
-		t.Fatal("extra promotion rules hid an upstream zero-credit model")
-	}
-	if IsFreeModelInCatalog(rows, "paid") {
-		t.Fatal("promotion overrode nonzero upstream credits")
-	}
+	testutil.True(t, IsFreeModelInCatalog(rows, "arbitrary-model"), "extra promotion rules hid an upstream zero-credit model")
+	testutil.False(t, IsFreeModelInCatalog(rows, "paid"), "promotion overrode nonzero upstream credits")
 }
 
 func TestFetchModelsPreservesUpstreamBillingMarkers(t *testing.T) {
@@ -59,9 +56,7 @@ func TestFetchModelsPreservesUpstreamBillingMarkers(t *testing.T) {
 	client.baseURL, client.httpClient = srv.URL, srv.Client()
 	client.creds = Credentials{AccessToken: "access", UID: "uid"}
 	models, err := client.FetchModels(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	rows := CatalogSnapshot(models)
 	if !IsFreeModelInCatalog(rows, "future-model") || IsFreeModelInCatalog(rows, "paid") || IsFreeModelInCatalog(rows, "unknown") {
 		t.Fatal("upstream billing markers lost in fetch/snapshot path")

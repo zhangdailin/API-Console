@@ -124,15 +124,11 @@ func TestPDFTransportDoesNotCountAsTextForReservation(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, tokens, _, ok := scanOperationReservation([]byte(`{"model":"grok-4.6","max_tokens":256,`+input+`}`), "")
-			if !ok || tokens != 256 {
-				t.Fatalf("document transport changed estimated text tokens: %d (valid: %v)", tokens, ok)
-			}
+			testutil.Falsef(t, !ok || tokens != 256, "document transport changed estimated text tokens: %d (valid: %v)", tokens, ok)
 		})
 	}
 	_, tokens, _, ok := scanOperationReservation([]byte(`{"model":"grok-4.6","input":"`+inline+`"}`), "")
-	if !ok || tokens < 1<<18 {
-		t.Fatalf("plain text that resembles a data URL must still be metered: %d", tokens)
-	}
+	testutil.Falsef(t, !ok || tokens < 1<<18, "plain text that resembles a data URL must still be metered: %d", tokens)
 }
 
 func TestConstantsAreStable(t *testing.T) {
@@ -171,9 +167,7 @@ func TestReservationUsesSameModelAndLimitSemanticsAsChat(t *testing.T) {
 		`{"model":"grok-4.5","max_output_tokens":1,"max_completion_tokens":42}`,
 	} {
 		var request chatwire.Request
-		if err := json.Unmarshal([]byte(body), &request); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, json.Unmarshal([]byte(body), &request))
 		model, _, output, valid := scanOperationReservation([]byte(body), "chat/completions")
 		if !valid || model != request.Model || request.MaxCompletionTokens == nil || output != int64(*request.MaxCompletionTokens) || output != 42 {
 			t.Fatalf("reservation and Chat disagree: model=%q output=%d", model, output)

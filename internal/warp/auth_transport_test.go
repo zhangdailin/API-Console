@@ -13,6 +13,7 @@ import (
 	"orchids-api/internal/accountpolicy"
 	"orchids-api/internal/config"
 	apperrors "orchids-api/internal/errors"
+	"orchids-api/internal/testutil"
 )
 
 func authResponse(status int, body string) *http.Response {
@@ -28,9 +29,7 @@ func officialAuthClient(t *testing.T, handler func(*http.Request) (*http.Respons
 			t.Errorf("unexpected authentication destination")
 		}
 		deadline, ok := r.Context().Deadline()
-		if !ok || time.Until(deadline) > 5*time.Second {
-			t.Error("authentication exchange is missing its short timeout")
-		}
+		testutil.CheckFalse(t, !ok || time.Until(deadline) > 5*time.Second, "authentication exchange is missing its short timeout")
 		if r.Header.Get("Authorization") != "" || r.URL.Query().Get("key") != "synthetic-project-config" {
 			t.Error("incorrect authentication headers or public project configuration")
 		}
@@ -46,9 +45,7 @@ func TestFirebaseTerminalVerdictsDoNotFallbackAndClassifyAsReauth(t *testing.T) 
 				calls := 0
 				c := officialAuthClient(t, func(r *http.Request) (*http.Response, error) {
 					calls++
-					if r.URL.Host != "securetoken.googleapis.com" {
-						t.Error("terminal verdict fell back to proxy")
-					}
+					testutil.CheckFalse(t, r.URL.Host != "securetoken.googleapis.com", "terminal verdict fell back to proxy")
 					return authResponse(status, `{"error":{"code":400,"message":"`+verdict+`"}}`), nil
 				})
 				_, err := c.refresh(t.Context(), Credentials{RefreshToken: "synthetic-refresh"})
@@ -71,9 +68,7 @@ func TestFirebaseTransientFailuresUseOfficialProxy(t *testing.T) {
 				calls := 0
 				c := officialAuthClient(t, func(r *http.Request) (*http.Response, error) {
 					calls++
-					if err := r.ParseForm(); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, r.ParseForm())
 					if custom {
 						if r.Form.Get("token") != "synthetic-custom" || r.Form.Get("returnSecureToken") != "true" {
 							t.Error("custom-token form changed")
@@ -82,9 +77,7 @@ func TestFirebaseTransientFailuresUseOfficialProxy(t *testing.T) {
 						t.Error("refresh-token form changed")
 					}
 					if calls == 1 {
-						if r.URL.Host == "app.warp.dev" {
-							t.Error("did not try Firebase first")
-						}
+						testutil.CheckFalse(t, r.URL.Host == "app.warp.dev", "did not try Firebase first")
 						switch directFailure {
 						case "html":
 							return authResponse(502, "<html>private-middlebox-body</html>"), nil
@@ -100,9 +93,7 @@ func TestFirebaseTransientFailuresUseOfficialProxy(t *testing.T) {
 					if custom {
 						wantPath = "/proxy/customToken"
 					}
-					if calls != 2 || r.URL.Host != "app.warp.dev" || r.URL.Path != wantPath {
-						t.Error("incorrect proxy fallback")
-					}
+					testutil.CheckFalse(t, calls != 2 || r.URL.Host != "app.warp.dev" || r.URL.Path != wantPath, "incorrect proxy fallback")
 					return authResponse(200, `{"idToken":"synthetic-new-access","refreshToken":"synthetic-new-refresh","expiresIn":"3600"}`), nil
 				})
 				var got Credentials
@@ -177,9 +168,7 @@ func TestFirebaseCustomEndpointsNeverUseOfficialFallback(t *testing.T) {
 				c.tokenBase = "https://securetoken.googleapis.com/custom"
 			}
 			_, err := c.refresh(t.Context(), Credentials{RefreshToken: "synthetic-refresh"})
-			if err == nil || calls != 1 {
-				t.Fatal("custom endpoint credentials reached official fallback")
-			}
+			testutil.False(t, err == nil || calls != 1, "custom endpoint credentials reached official fallback")
 		})
 	}
 }
@@ -212,16 +201,10 @@ func TestFirebaseCancellationDoesNotFallbackOrCache(t *testing.T) {
 	calls := 0
 	c := officialAuthClient(t, func(r *http.Request) (*http.Response, error) { calls++; cancel(); return nil, context.Canceled })
 	_, err := c.refresh(ctx, Credentials{RefreshToken: "synthetic-refresh"})
-	if !errors.Is(err, context.Canceled) || calls != 1 {
-		t.Fatal("cancellation triggered proxy fallback")
-	}
+	testutil.False(t, !errors.Is(err, context.Canceled) || calls != 1, "cancellation triggered proxy fallback")
 	_, err = c.refresh(ctx, Credentials{RefreshToken: "synthetic-refresh"})
-	if !errors.Is(err, context.Canceled) || calls != 1 {
-		t.Fatal("canceled exchange reached network")
-	}
+	testutil.False(t, !errors.Is(err, context.Canceled) || calls != 1, "canceled exchange reached network")
 	key := c.authFailureKey(credentials(c.account))
 	rememberAuthFailure(key, err, time.Now())
-	if cachedAuthFailure(key, time.Now()) != nil {
-		t.Fatal("caller cancellation became an auth failure")
-	}
+	testutil.False(t, cachedAuthFailure(key, time.Now()) != nil, "caller cancellation became an auth failure")
 }

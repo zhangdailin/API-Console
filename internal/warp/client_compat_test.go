@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 )
 
 func TestClientCompatibilityOptions(t *testing.T) {
@@ -44,21 +45,15 @@ func TestClientCompatibilityEagerToolHintPreservesDefinition(t *testing.T) {
 		request := historyRequest(textMessage("user", "Ask a question."))
 		request.Tools = []any{tool}
 		raw, _ := json.Marshal(map[string]any{"model": "model-a", "messages": request.Messages, "tools": request.Tools})
-		if err := validateRawRequest(raw); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, validateRawRequest(raw))
 		prepared, err := validateRequest(request)
-		if err != nil || len(prepared.Tools) != 1 {
-			t.Fatalf("eager tool rejected: %v", err)
-		}
+		testutil.Falsef(t, err != nil || len(prepared.Tools) != 1, "eager tool rejected: %v", err)
 		got := prepared.Tools[0]
 		if got.Name != tool["name"] || got.Description != tool["description"] || !reflect.DeepEqual(got.Schema, tool["input_schema"]) {
 			t.Fatal("eager hint changed the tool definition")
 		}
 		after, _ := json.Marshal(tool)
-		if string(before) != string(after) {
-			t.Fatal("normalizing eager hints mutated the caller's tool")
-		}
+		testutil.False(t, string(before) != string(after), "normalizing eager hints mutated the caller's tool")
 	}
 	for _, value := range []any{nil, 0, "true", []any{}, map[string]any{}} {
 		tool := map[string]any{"name": "ask_user_question", "input_schema": map[string]any{}, "eager_input_streaming": value}
@@ -86,18 +81,14 @@ func TestClientCompatibilityDeveloperInstructionsAndUserContext(t *testing.T) {
 	}
 	before, _ := json.Marshal(request.Messages)
 	prepared, err := validateRequest(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	wantContext := "Hi\n\n" + context + "\n\nEnvironment context.\n\nCurrent question."
 	want := "System instructions:\nTop instructions.\nDeveloper before.\nSystem between.\nDeveloper after.\n\nUser: " + wantContext
 	if prepared.Query != want || prepared.CurrentText != wantContext {
 		t.Fatal("instructions or adjacent user context were reordered, omitted, or promoted")
 	}
 	after, _ := json.Marshal(request.Messages)
-	if string(before) != string(after) {
-		t.Fatal("normalizing user context mutated the original messages")
-	}
+	testutil.False(t, string(before) != string(after), "normalizing user context mutated the original messages")
 }
 
 func TestClientCompatibilityContextBudgetsAndToolIsolation(t *testing.T) {
@@ -124,7 +115,5 @@ func TestClientCompatibilityContextBudgetsAndToolIsolation(t *testing.T) {
 	context, current := strings.Repeat("c", 128<<10), strings.Repeat("u", 128<<10)
 	request := historyRequest(textMessage("user", context), textMessage("user", current))
 	prepared, err := validateRequest(request)
-	if err != nil || prepared.Query != context+"\n\n"+current {
-		t.Fatalf("large joined context rejected or changed: %v", err)
-	}
+	testutil.Falsef(t, err != nil || prepared.Query != context+"\n\n"+current, "large joined context rejected or changed: %v", err)
 }

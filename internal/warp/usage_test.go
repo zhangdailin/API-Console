@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"orchids-api/internal/warpproto"
 	"strings"
 	"testing"
 
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"orchids-api/internal/testutil"
 )
 
 func usageTestPtr[T any](value T) *T { return &value }
@@ -48,13 +51,9 @@ func TestExtractProbeUsageUnknown(t *testing.T) {
 	for name, finish := range cases {
 		t.Run(name, func(t *testing.T) {
 			got, err := extractUsage(finish)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			encoded, err := json.Marshal(got)
-			if err != nil || string(encoded) != `{"measured":false}` {
-				t.Fatalf("expected unknown usage, got %s, error %v", encoded, err)
-			}
+			testutil.Falsef(t, err != nil || string(encoded) != `{"measured":false}`, "expected unknown usage, got %s, error %v", encoded, err)
 		})
 	}
 }
@@ -68,9 +67,7 @@ func TestExtractProbeUsageExplicitZero(t *testing.T) {
 		}.Build()},
 	}.Build())
 	got, err := extractUsage(finish)
-	if err != nil || !got.Measured || got.Source != "request_charges" {
-		t.Fatalf("unexpected extraction: %+v, %v", got, err)
-	}
+	testutil.Falsef(t, err != nil || !got.Measured || got.Source != "request_charges", "unexpected extraction: %+v, %v", got, err)
 	encoded, err := json.Marshal(got)
 	if err != nil || string(encoded) != `{"measured":true,"source":"request_charges","input_tokens":0,"cache_read_tokens":0,"inference_cents":0,"platform_credits":0}` {
 		t.Fatalf("presence not preserved: %s, %v", encoded, err)
@@ -112,9 +109,7 @@ func TestExtractProbeUsageAggregates(t *testing.T) {
 		},
 	}.Build()
 	got, err := extractUsage(finish)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if !got.Measured || got.InputTokens == nil || *got.InputTokens != 50 || got.OutputTokens == nil || *got.OutputTokens != 100 || got.CacheReadTokens == nil || *got.CacheReadTokens != 15 || got.CacheWriteTokens == nil || *got.CacheWriteTokens != 20 {
 		t.Fatalf("wrong token aggregates: %+v", got)
 	}
@@ -122,9 +117,7 @@ func TestExtractProbeUsageAggregates(t *testing.T) {
 		t.Fatalf("wrong cost aggregates: %+v", got)
 	}
 	encoded, err := json.Marshal(got)
-	if err != nil || strings.Contains(string(encoded), "private-") {
-		t.Fatalf("identifier leaked: %s, %v", encoded, err)
-	}
+	testutil.Falsef(t, err != nil || strings.Contains(string(encoded), "private-"), "identifier leaked: %s, %v", encoded, err)
 }
 
 func TestExtractProbeUsageLegacyFallback(t *testing.T) {
@@ -258,9 +251,7 @@ func TestUsageCurrentProtoMetadataRoundTrip(t *testing.T) {
 		6: "web_fetch_page_count", 7: "web_fetch_cost_in_cents", 8: "web_fetch_cost_in_credits",
 	} {
 		field := inference.ProtoReflect().Descriptor().Fields().ByNumber(number)
-		if field == nil || field.Name() != name {
-			t.Fatalf("current metadata field %d not recognized as %s", number, name)
-		}
+		testutil.Falsef(t, field == nil || field.Name() != name, "current metadata field %d not recognized as %s", number, name)
 	}
 	charged := warpapi.ChargedUsage_builder{
 		ClaudeLinkedBillingInferenceUsage: map[string]*warpapi.InferenceUsage{"private-linked-model": inference},
@@ -271,16 +262,10 @@ func TestUsageCurrentProtoMetadataRoundTrip(t *testing.T) {
 	}
 	finish := usageTestFinish(charged)
 	data, err := proto.Marshal(finish)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var decoded warpapi.ResponseEvent_StreamFinished
-	if err := proto.Unmarshal(data, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if hasUnknown(decoded.ProtoReflect()) {
-		t.Fatal("current metadata roundtrip introduced unknown fields")
-	}
+	testutil.NoError(t, proto.Unmarshal(data, &decoded))
+	testutil.False(t, hasUnknown(decoded.ProtoReflect()), "current metadata roundtrip introduced unknown fields")
 	gotInference := decoded.GetRequestCharges().GetUsageByCategory()["private-category"].GetClaudeLinkedBillingInferenceUsage()["private-linked-model"]
 	if !gotInference.HasWebFetchPageCount() || gotInference.GetWebFetchPageCount() != 2 ||
 		!gotInference.HasWebFetchCostInCents() || gotInference.GetWebFetchCostInCents() != 0.5 ||
@@ -291,9 +276,7 @@ func TestUsageCurrentProtoMetadataRoundTrip(t *testing.T) {
 	if err != nil || usage.InferenceCents == nil || *usage.InferenceCents != 0.5 || usage.InferenceCredits == nil || *usage.InferenceCredits != 0.25 {
 		t.Fatalf("current metadata costs not aggregated: %+v, %v", usage, err)
 	}
-	if !usageHasExternalTools(&decoded) {
-		t.Fatal("roundtripped current metadata did not report execution")
-	}
+	testutil.True(t, warpproto.HasExternalTools(&decoded), "roundtripped current metadata did not report execution")
 }
 
 func TestExtractProbeUsageLinkedBillingNotDuplicated(t *testing.T) {
@@ -342,16 +325,12 @@ func TestExtractProbeUsageWebFetchExplicitZero(t *testing.T) {
 			}.Build()})
 			finish := usageTestFinish(charged)
 			got, err := extractUsage(finish)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			encoded, err := json.Marshal(got)
 			if err != nil || string(encoded) != `{"measured":true,"source":"request_charges","inference_cents":0,"inference_credits":0}` {
 				t.Fatalf("zero fetch cost presence lost: %s, %v", encoded, err)
 			}
-			if usageHasExternalTools(finish) {
-				t.Fatal("explicit-zero web metadata treated as execution")
-			}
+			testutil.False(t, warpproto.HasExternalTools(finish), "explicit-zero web metadata treated as execution")
 		})
 	}
 }
@@ -375,9 +354,7 @@ func TestUsageHasExternalToolsAllMaps(t *testing.T) {
 				charged := warpapi.ChargedUsage_builder{}.Build()
 				setMap(charged, map[string]*warpapi.InferenceUsage{"private-model": inference, "nil-model": nil})
 				finish := usageTestFinish(charged)
-				if !usageHasExternalTools(finish) {
-					t.Fatal("positive request web-tool evidence was ignored")
-				}
+				testutil.True(t, warpproto.HasExternalTools(finish), "positive request web-tool evidence was ignored")
 				if _, err := extractUsage(finish); err != nil {
 					t.Fatal(err)
 				}
@@ -419,9 +396,7 @@ func TestUsageHasExternalToolsUnknownAndZero(t *testing.T) {
 	}
 	for name, finish := range cases {
 		t.Run(name, func(t *testing.T) {
-			if usageHasExternalTools(finish) {
-				t.Fatal("no positive request web-tool evidence")
-			}
+			testutil.False(t, warpproto.HasExternalTools(finish), "no positive request web-tool evidence")
 		})
 	}
 }
@@ -444,9 +419,7 @@ func TestExtractProbeUsageTokenOverflow(t *testing.T) {
 				charged := warpapi.ChargedUsage_builder{}.Build()
 				setMap(charged, models)
 				got, err := extractUsage(usageTestFinish(charged))
-				if !errors.Is(err, errUsage) || got != (observedUsage{}) {
-					t.Fatalf("overflow was not rejected: %+v, %v", got, err)
-				}
+				testutil.Falsef(t, !errors.Is(err, errUsage) || got != (observedUsage{}), "overflow was not rejected: %+v, %v", got, err)
 			})
 		}
 	}

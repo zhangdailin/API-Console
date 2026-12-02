@@ -17,6 +17,7 @@ import (
 	"orchids-api/internal/config"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func sessionTestAccount() *store.Account {
@@ -30,9 +31,7 @@ func sessionTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	mini := miniredis.RunT(t)
 	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "doubao-session:", CredentialEncryptionKey: []byte("01234567890123456789012345678901")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
@@ -40,9 +39,7 @@ func sessionTestStore(t *testing.T) *store.Store {
 func TestSessionCookieRotationSurvivesNewClient(t *testing.T) {
 	s := sessionTestStore(t)
 	acc := sessionTestAccount()
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	var calls atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		want := "synthetic-rotated-session"
@@ -50,9 +47,7 @@ func TestSessionCookieRotationSurvivesNewClient(t *testing.T) {
 			want = "synthetic-old-session"
 		}
 		cookie, err := r.Cookie("sessionid")
-		if err != nil || cookie.Value != want {
-			t.Error("request used the wrong cookie generation")
-		}
+		testutil.CheckFalse(t, err != nil || cookie.Value != want, "request used the wrong cookie generation")
 		http.SetCookie(w, &http.Cookie{Name: "sessionid", Value: "synthetic-rotated-session", Path: "/", MaxAge: 3600})
 		_, _ = io.WriteString(w, `{"data":{"user_id_str":"synthetic-user","name":"upstream name"}}`)
 	}))
@@ -62,13 +57,9 @@ func TestSessionCookieRotationSurvivesNewClient(t *testing.T) {
 		// Even an old caller snapshot must pick up the committed cookie.
 		c := newClientWithStore(acc, cfg, s)
 		info, err := c.AccountInfo(t.Context(), c.jar())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		info.apply(acc, time.Now())
-		if err := s.UpdateAccount(t.Context(), acc); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, s.UpdateAccount(t.Context(), acc))
 	}
 	got, err := s.GetAccount(t.Context(), acc.ID)
 	if err != nil || decodeCookies(got.ClientCookie)["sessionid"] != "synthetic-rotated-session" || got.Name != "administrator name" || got.Weight != 7 {
@@ -106,9 +97,7 @@ func TestSessionUnknownAndTransientResponsesDoNotRequireLogin(t *testing.T) {
 func TestSessionLateFailureCannotPoisonNewLogin(t *testing.T) {
 	s := sessionTestStore(t)
 	acc := sessionTestAccount()
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		current, err := s.GetAccount(t.Context(), acc.ID)
 		if err != nil {
@@ -117,9 +106,7 @@ func TestSessionLateFailureCannotPoisonNewLogin(t *testing.T) {
 		}
 		current.ClientCookie = `{"sessionid":"synthetic-new-qr-session"}`
 		current.AuthStatus, current.StatusCode = store.AccountAuthStatusActive, ""
-		if err := s.UpdateAccount(t.Context(), current); err != nil {
-			t.Error(err)
-		}
+		testutil.CheckNoError(t, s.UpdateAccount(t.Context(), current))
 		w.WriteHeader(401)
 	}))
 	defer srv.Close()
@@ -133,9 +120,7 @@ func TestSessionLateFailureCannotPoisonNewLogin(t *testing.T) {
 func TestSessionLateSuccessCannotUndoAdminDisable(t *testing.T) {
 	s := sessionTestStore(t)
 	acc := sessionTestAccount()
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		current, err := s.GetAccount(t.Context(), acc.ID)
 		if err != nil {
@@ -143,9 +128,7 @@ func TestSessionLateSuccessCannotUndoAdminDisable(t *testing.T) {
 			return
 		}
 		current.Enabled, current.Weight, current.Name = false, 11, "new admin name"
-		if err := s.UpdateAccount(t.Context(), current); err != nil {
-			t.Error(err)
-		}
+		testutil.CheckNoError(t, s.UpdateAccount(t.Context(), current))
 		_, _ = io.WriteString(w, `{"data":{"user_id_str":"synthetic-user","name":"upstream name"}}`)
 	}))
 	defer srv.Close()
@@ -162,18 +145,14 @@ func TestSessionHealthOnlyClearsCredentialVerdicts(t *testing.T) {
 			s := sessionTestStore(t)
 			acc := sessionTestAccount()
 			acc.AuthStatus, acc.StatusCode, acc.StatusMessage = store.AccountAuthStatusReauthRequired, status, "previous verdict"
-			if err := s.CreateAccount(t.Context(), acc); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = io.WriteString(w, `{"data":{"user_id_str":"synthetic-user"}}`)
 			}))
 			defer srv.Close()
 			maintain(t.Context(), provider.Env{Config: &config.Config{DoubaoBaseURL: srv.URL}, Store: s}, acc)
 			got, err := s.GetAccount(t.Context(), acc.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if status == "401" {
 				if !store.AccountAuthActive(got) || got.StatusCode != "" {
 					t.Fatal("healthy session retained its obsolete authentication block")
@@ -188,16 +167,12 @@ func TestSessionHealthOnlyClearsCredentialVerdicts(t *testing.T) {
 func TestSessionConcurrentChecksUseLatestRotatedCookie(t *testing.T) {
 	s := sessionTestStore(t)
 	acc := sessionTestAccount()
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	var calls atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)
 		cookie, _ := r.Cookie("sessionid")
-		if n > 1 && cookie.Value != "synthetic-rotated-session" {
-			t.Error("waiting request retained an obsolete cookie")
-		}
+		testutil.CheckFalse(t, n > 1 && cookie.Value != "synthetic-rotated-session", "waiting request retained an obsolete cookie")
 		http.SetCookie(w, &http.Cookie{Name: "sessionid", Value: "synthetic-rotated-session", Path: "/"})
 		_, _ = io.WriteString(w, `{"data":{"user_id_str":"synthetic-user"}}`)
 	}))
@@ -212,9 +187,7 @@ func TestSessionConcurrentChecksUseLatestRotatedCookie(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if calls.Load() != 8 {
-		t.Fatal("unexpected request count")
-	}
+	testutil.False(t, calls.Load() != 8, "unexpected request count")
 }
 
 func TestSessionCookiesHonorDeletionAndRejectBroaderScope(t *testing.T) {
@@ -225,9 +198,7 @@ func TestSessionCookiesHonorDeletionAndRejectBroaderScope(t *testing.T) {
 		"foreign=private; Domain=foreign.invalid; Path=/", "narrow=private; Path=/passport/", "valid=synthetic; Domain=.doubao.com; Path=/; Secure",
 	}}}
 	jar.absorb(response)
-	if len(jar) != 1 || jar["valid"] != "synthetic" {
-		t.Fatal("cookie deletion or scope filtering failed")
-	}
+	testutil.False(t, len(jar) != 1 || jar["valid"] != "synthetic", "cookie deletion or scope filtering failed")
 }
 
 func TestSessionRejectsForeignTargetsAndUnsafeReplay(t *testing.T) {
@@ -247,9 +218,7 @@ func TestSessionRejectsDisabledAndRotatedIdentityBeforeSending(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s := sessionTestStore(t)
 			acc := sessionTestAccount()
-			if err := s.CreateAccount(t.Context(), acc); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 			var calls atomic.Int64
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 			defer srv.Close()
@@ -262,9 +231,7 @@ func TestSessionRejectsDisabledAndRotatedIdentityBeforeSending(t *testing.T) {
 			case "rejected":
 				acc.AuthStatus = store.AccountAuthStatusReauthRequired
 			}
-			if err := s.UpdateAccount(t.Context(), acc); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.UpdateAccount(t.Context(), acc))
 			if _, err := c.do(t.Context(), "POST", srv.URL+"/chat/completion", nil, c.jar(), false); err == nil || calls.Load() != 0 {
 				t.Fatal("ineligible session was sent upstream")
 			}
@@ -275,9 +242,7 @@ func TestSessionRejectsDisabledAndRotatedIdentityBeforeSending(t *testing.T) {
 func TestSessionNormalRequestsCommitRotationsAcrossHops(t *testing.T) {
 	s := sessionTestStore(t)
 	acc := sessionTestAccount()
-	if err := s.CreateAccount(t.Context(), acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
 	var calls atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)
@@ -286,9 +251,7 @@ func TestSessionNormalRequestsCommitRotationsAcrossHops(t *testing.T) {
 		if n > 1 {
 			want = "synthetic-rotated"
 		}
-		if cookie == nil || cookie.Value != want {
-			t.Error("next hop missed rotation")
-		}
+		testutil.CheckFalse(t, cookie == nil || cookie.Value != want, "next hop missed rotation")
 		http.SetCookie(w, &http.Cookie{Name: "sessionid", Value: "synthetic-rotated", Path: "/"})
 		_, _ = io.WriteString(w, `{}`)
 	}))
@@ -297,14 +260,10 @@ func TestSessionNormalRequestsCommitRotationsAcrossHops(t *testing.T) {
 	jar := c.jar()
 	for _, path := range []string{"/im/conversation/create", "/chat/completion"} {
 		reply, err := c.do(t.Context(), "POST", srv.URL+path, nil, jar, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		_ = reply.Body.Close()
 	}
-	if calls.Load() != 2 {
-		t.Fatal("unexpected replay")
-	}
+	testutil.False(t, calls.Load() != 2, "unexpected replay")
 }
 
 func TestSessionRedirectDoesNotForwardCookies(t *testing.T) {
@@ -315,11 +274,7 @@ func TestSessionRedirectDoesNotForwardCookies(t *testing.T) {
 	defer srv.Close()
 	c := NewFromAccount(sessionTestAccount(), &config.Config{DoubaoBaseURL: srv.URL})
 	reply, err := c.do(t.Context(), "GET", srv.URL+"/", nil, c.jar(), false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_ = reply.Body.Close()
-	if reply.StatusCode != http.StatusFound || foreignCalls.Load() != 0 {
-		t.Fatal("redirect forwarded credentials")
-	}
+	testutil.False(t, reply.StatusCode != http.StatusFound || foreignCalls.Load() != 0, "redirect forwarded credentials")
 }

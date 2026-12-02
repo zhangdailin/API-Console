@@ -34,27 +34,27 @@ func rawImageBlock(block map[string]json.RawMessage, kind, role, path string) er
 	}
 	switch kind {
 	case "image":
-		if !rawKeys(block, "type", "source", "cache_control") {
+		if !onlyKeys(block, "type", "source", "cache_control") {
 			return wireFieldError(path, "unsupported image field")
 		}
 		var source map[string]json.RawMessage
 		var sourceType, mime, data string
 		if json.Unmarshal(block["source"], &source) != nil || source == nil ||
-			!rawKeys(source, "type", "media_type", "data") ||
+			!onlyKeys(source, "type", "media_type", "data") ||
 			!rawString(source["type"], &sourceType) || sourceType != "base64" ||
 			!rawString(source["media_type"], &mime) || !warpImageMIME(mime) ||
 			!rawString(source["data"], &data) || data == "" {
 			return wireFieldError(path+".source", "requires a Base64 PNG or JPEG source")
 		}
 	default:
-		if !rawKeys(block, "type", "image_url", "detail", "cache_control") || !validImageDetail(block["detail"]) {
+		if !onlyKeys(block, "type", "image_url", "detail", "cache_control") || !validImageDetail(block["detail"]) {
 			return wireFieldError(path, "unsupported image URL field")
 		}
 		var value string
 		if kind != "input_image" || !rawString(block["image_url"], &value) {
 			var imageURL map[string]json.RawMessage
 			if json.Unmarshal(block["image_url"], &imageURL) != nil || imageURL == nil ||
-				!rawKeys(imageURL, "url", "detail") || !validImageDetail(imageURL["detail"]) ||
+				!onlyKeys(imageURL, "url", "detail") || !validImageDetail(imageURL["detail"]) ||
 				!rawString(imageURL["url"], &value) {
 				return wireFieldError(path+".image_url", "requires an inline Base64 image URL")
 			}

@@ -73,7 +73,24 @@ func RouteAllowsAccount(ctx context.Context, s *store.Store, model string, accou
 	return err != nil || row == nil || row.AllowsAccount(accountID)
 }
 
-func AccountUsableForModel(acc *store.Account, model string) bool {
+// ModelScope carries the selected upstream model without sharing context
+// values between the Build and Web planes.
+type ModelScope string
+
+func (scope ModelScope) With(ctx context.Context, model string) context.Context {
+	model = strings.ToLower(strings.TrimSpace(model))
+	if model == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, scope, model)
+}
+
+func (scope ModelScope) From(ctx context.Context) string {
+	model, _ := ctx.Value(scope).(string)
+	return model
+}
+
+func (scope ModelScope) Allows(ctx context.Context, acc *store.Account) bool {
 	if acc == nil {
 		return false
 	}
@@ -81,7 +98,14 @@ func AccountUsableForModel(acc *store.Account, model string) bool {
 	if accountpolicy.IsGrokAccount(acc) && now.Before(acc.GrokFreeQuota.ResetAt) {
 		return false
 	}
+	model := scope.From(ctx)
 	return model == "" || store.ModelCooldownRemaining(acc, model, now) == 0
+}
+
+// AccountAffinityUsable allows an existing binding to survive an expired hold.
+func AccountAffinityUsable(acc *store.Account) bool {
+	return acc != nil && acc.Enabled && (strings.TrimSpace(acc.StatusCode) == "" ||
+		(!acc.QuotaResetAt.IsZero() && time.Now().After(acc.QuotaResetAt)))
 }
 
 // RequestErrorOnly distinguishes a caller's bad request from an account verdict.

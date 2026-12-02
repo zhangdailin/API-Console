@@ -8,6 +8,7 @@ import (
 	"orchids-api/internal/loadbalancer"
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestDoubaoContinuationDoesNotMoveToAnotherAccount(t *testing.T) {
@@ -25,22 +26,16 @@ func TestDoubaoContinuationDoesNotMoveToAnotherAccount(t *testing.T) {
 		return &trackerTestUpstream{}
 	})
 	_, selected, release, tracked, err := h.acquireInitialAccount(ctx, "doubao", "doubao", "continued")
-	if err != nil || selected == nil || selected.ID != first.ID {
-		t.Fatalf("unexpected account for pinned conversation: %v", err)
-	}
+	testutil.Falsef(t, err != nil || selected == nil || selected.ID != first.ID, "unexpected account for pinned conversation: %v", err)
 	release()
 	h.releaseTrackedAccount(tracked)
 	first.Enabled = false
-	if err := s.UpdateAccount(ctx, first); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.UpdateAccount(ctx, first))
 
 	_, selected, release, tracked, err = h.acquireInitialAccount(ctx, "doubao", "doubao", "continued")
 	release()
 	h.releaseTrackedAccount(tracked)
-	if err == nil || selected != nil {
-		t.Fatal("continued the conversation on an unrelated account")
-	}
+	testutil.False(t, err == nil || selected != nil, "continued the conversation on an unrelated account")
 
 	otherContext := middleware.WithAPIKeyFingerprint(t.Context(), "other")
 	_, selected, release, tracked, err = h.acquireInitialAccount(otherContext, "doubao", "doubao", "continued")
@@ -50,7 +45,5 @@ func TestDoubaoContinuationDoesNotMoveToAnotherAccount(t *testing.T) {
 		t.Fatalf("another owner could not bind their own conversation: %v", err)
 	}
 	bound, err := s.DoubaoConversationAccount(otherContext, "other", "continued")
-	if err != nil || bound != second.ID {
-		t.Fatalf("incorrect new conversation binding: %v", err)
-	}
+	testutil.Falsef(t, err != nil || bound != second.ID, "incorrect new conversation binding: %v", err)
 }

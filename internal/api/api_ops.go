@@ -27,28 +27,11 @@ const defaultOpsWindowMinutes = 180
 
 const alertRulesRedisKey = "ops:alert_rules"
 
-// nonProviderChannels are aggregates that are counted but must not be presented
-// as provider channels in the matrix or the channel picker:
-//
-// "http" is every request whose path matched no provider prefix: the admin UI,
-// health checks, and whatever a public scanner asks for. It has no accounts and
-// no models, so it cannot be "healthy" or "unhealthy".
-//
-// "probe" stays listed for legacy Redis aggregates written by older builds that
-// ran the removed synthetic probe loop; no new probe rows are ever recorded.
-var nonProviderChannels = map[string]bool{
-	"http":  true,
-	"probe": true,
-}
-
 // IsProviderChannel reports whether a channel is one an operator can add an
 // account to and route a model through.
 func IsProviderChannel(channel string) bool {
 	name := strings.ToLower(strings.TrimSpace(channel))
-	if name == "" {
-		return false
-	}
-	if nonProviderChannels[name] {
+	if !alerting.IsAlertableChannel(name) {
 		return false
 	}
 	// Channels excluded from the live traffic screen are not offered as

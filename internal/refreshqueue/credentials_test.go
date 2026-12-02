@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 	"testing"
 	"time"
 )
@@ -14,15 +15,11 @@ func TestCredentialGateHandlesTypedNilAndCanceledWaiters(t *testing.T) {
 		t.Fatalf("nil store: %v", err)
 	}
 	release, err := AcquireCredential(context.Background(), "test", missing, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	release()
 	owner := new(int)
 	release, err = AcquireCredential(context.Background(), "test", owner, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	if _, err := AcquireCredential(ctx, "test", owner, 1); !errors.Is(err, context.DeadlineExceeded) {
@@ -32,7 +29,5 @@ func TestCredentialGateHandlesTypedNilAndCanceledWaiters(t *testing.T) {
 	release()
 	credentialGates.Lock()
 	defer credentialGates.Unlock()
-	if len(credentialGates.entries) != 0 {
-		t.Fatal("idle credential gate leaked")
-	}
+	testutil.False(t, len(credentialGates.entries) != 0, "idle credential gate leaked")
 }

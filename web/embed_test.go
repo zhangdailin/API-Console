@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestAssetVersionIsContentDerived(t *testing.T) {
@@ -41,19 +43,11 @@ func TestAssetVersionIsContentDerived(t *testing.T) {
 // one asset URL that cannot read PageData.
 func TestLoginPageResolvesAssetVersion(t *testing.T) {
 	page, err := LoginPage()
-	if err != nil {
-		t.Fatalf("LoginPage() error = %v", err)
-	}
-	if bytes.Contains(page, []byte(assetVersionPlaceholder)) {
-		t.Fatalf("LoginPage() still carries %q", assetVersionPlaceholder)
-	}
+	testutil.Falsef(t, err != nil, "LoginPage() error = %v", err)
+	testutil.Falsef(t, bytes.Contains(page, []byte(assetVersionPlaceholder)), "LoginPage() still carries %q", assetVersionPlaceholder)
 	want := []byte("main.css?v=" + AssetVersion())
-	if !bytes.Contains(page, want) {
-		t.Fatalf("LoginPage() does not link %s", want)
-	}
-	if !strings.Contains(string(page), "<title>") {
-		t.Fatal("LoginPage() does not look like the login page")
-	}
+	testutil.Falsef(t, !bytes.Contains(page, want), "LoginPage() does not link %s", want)
+	testutil.True(t, strings.Contains(string(page), "<title>"), "LoginPage() does not look like the login page")
 }
 
 func TestStaticHandlerCachePolicy(t *testing.T) {

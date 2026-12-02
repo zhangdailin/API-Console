@@ -17,6 +17,7 @@ import (
 	"orchids-api/internal/config"
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestConfigPatchesAcrossReplicasPreserveUnrelatedChanges(t *testing.T) {
@@ -45,17 +46,13 @@ func TestConfigPatchesAcrossReplicasPreserveUnrelatedChanges(t *testing.T) {
 		return cfg
 	}
 	write(a, `{"debug_enabled":true}`)
-	if !stored().DebugEnabled || !a.ConfigSnapshot().DebugEnabled {
-		t.Fatal("first patch did not take effect")
-	}
+	testutil.False(t, !stored().DebugEnabled || !a.ConfigSnapshot().DebugEnabled, "first patch did not take effect")
 	write(b, `{"proxy_bypass":["replica-b.test"]}`)
 	final := stored()
 	if !final.DebugEnabled || !slices.Equal(final.ProxyBypass, []string{"replica-b.test"}) || !a.ConfigSnapshot().DebugEnabled || !b.ConfigSnapshot().DebugEnabled {
 		t.Fatal("both committed patches must be present in Redis and on the writing replica")
 	}
-	if err := a.syncSavedConfig(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.syncSavedConfig(t.Context()))
 	if !slices.Equal(a.ConfigSnapshot().ProxyBypass, final.ProxyBypass) {
 		t.Fatal("the other replica did not adopt the committed configuration")
 	}
@@ -90,14 +87,11 @@ func TestAPIKeyRotationPreservesStoredResponses(t *testing.T) {
 		})
 		r := httptest.NewRequest(http.MethodGet, "/grok/v1/responses/resp_audit4", nil)
 		r.Header.Set("Authorization", "Bearer "+raw)
-		w := httptest.NewRecorder()
-		handler(w, r)
+		w := testutil.RecordResponse(r, handler)
 		return scope, id, w.Code
 	}
 	oldScope, oldID, code := owner(before)
-	if oldID == 0 || oldScope == "" || code != http.StatusNoContent {
-		t.Fatal("initial key not authenticated")
-	}
+	testutil.False(t, oldID == 0 || oldScope == "" || code != http.StatusNoContent, "initial key not authenticated")
 	row := &store.StoredResponse{ResponseID: "resp_audit4", OwnerHash: oldScope, AccountID: 1, Model: "fixture", Provider: "grok", Body: []byte("{}")}
 	if err := s.SaveStoredResponse(t.Context(), row, time.Minute); err != nil {
 		t.Fatal("save response:", err)
@@ -118,13 +112,9 @@ func TestAPIKeyRotationPreservesStoredResponses(t *testing.T) {
 	}
 	const other = "sk-fixture-separate-tenant"
 	otherHash := sha256.Sum256([]byte(other))
-	if err := s.CreateApiKey(t.Context(), &store.ApiKey{KeyHash: hex.EncodeToString(otherHash[:]), Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateApiKey(t.Context(), &store.ApiKey{KeyHash: hex.EncodeToString(otherHash[:]), Enabled: true}))
 	otherScope, otherID, otherCode := owner(other)
-	if otherID == newID || otherCode != http.StatusNoContent {
-		t.Fatal("other key did not authenticate independently")
-	}
+	testutil.False(t, otherID == newID || otherCode != http.StatusNoContent, "other key did not authenticate independently")
 	if _, err := s.GetStoredResponse(t.Context(), row.ResponseID, otherScope); !errors.Is(err, store.ErrNoRows) {
 		t.Fatal("another key gained access to the resource")
 	}
@@ -169,13 +159,9 @@ func TestModelCooldownCannotRestoreOldAdminAccountState(t *testing.T) {
 		t.Fatal("a stale cooldown changed administrator settings or applied to the new credential")
 	}
 	final.Enabled = true
-	if err := s.UpdateAccount(t.Context(), final); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.UpdateAccount(t.Context(), final))
 	final = get()
-	if err := s.SetModelCooldown(t.Context(), final, "fixture-model", time.Now().Add(time.Minute), store.ModelCooldownUnavailable); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.SetModelCooldown(t.Context(), final, "fixture-model", time.Now().Add(time.Minute), store.ModelCooldownUnavailable))
 	if got := store.ModelCooldownKind(get(), "fixture-model", time.Now()); got != store.ModelCooldownUnavailable {
 		t.Fatalf("current credential's model verdict was not saved: %q", got)
 	}
@@ -188,19 +174,13 @@ func TestConfigCompareAndSaveRejectsAConcurrentPreimageChange(t *testing.T) {
 	err := a.mutateSavedConfig(t.Context(), func(base *config.Config) (*config.Config, error) {
 		rec := httptest.NewRecorder()
 		b.HandleConfigSave(rec, httptest.NewRequest(http.MethodPost, "/api/config/save", strings.NewReader(`{"proxy_bypass":["other.test"]}`)))
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"code":0`) {
-			t.Fatal("second replica failed to commit")
-		}
+		testutil.False(t, rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"code":0`), "second replica failed to commit")
 		next := base.Clone()
 		next.DebugEnabled = true
 		return next, nil
 	})
-	if !errors.Is(err, store.ErrConfigConflict) {
-		t.Fatalf("expected concurrent save to fail with a conflict: %v", err)
-	}
-	if err := a.syncSavedConfig(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Falsef(t, !errors.Is(err, store.ErrConfigConflict), "expected concurrent save to fail with a conflict: %v", err)
+	testutil.NoError(t, a.syncSavedConfig(t.Context()))
 	if cfg := a.ConfigSnapshot(); cfg.DebugEnabled || !slices.Equal(cfg.ProxyBypass, []string{"other.test"}) {
 		t.Fatal("concurrent save lost the winning replica's configuration")
 	}
@@ -212,36 +192,27 @@ func TestRevokedBrowserSessionCannotCommitAnAlreadyAuthorizedConfigPatch(t *test
 	auth.SetSessionBackend(backend)
 	t.Cleanup(func() { auth.SetSessionBackend(nil); auth.ClearLocalSessions() })
 	base := a.ConfigSnapshot()
-	if err := a.persistConfig(t.Context(), base, base); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.persistConfig(t.Context(), base, base))
 	token, err := auth.GenerateSessionTokenForPassword(base.AdminPass)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	b := New(s, base.AdminUser, base.AdminPass, base)
 	handler := middleware.SessionAuthDynamic(func() (string, string) {
 		return base.AdminPass, base.AdminToken
 	}, func(w http.ResponseWriter, r *http.Request) {
 		rotated := base.Clone()
 		rotated.AdminPass = "fixture-rotated-admin-password"
-		if err := b.persistConfig(t.Context(), base, rotated); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, b.persistConfig(t.Context(), base, rotated))
 		a.HandleConfigSave(w, r)
 	})
 	req := httptest.NewRequest(http.MethodPost, "https://admin.example.test/api/config/save", strings.NewReader(`{"debug_enabled":true}`))
 	req.Header.Set("Origin", "https://admin.example.test")
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(&http.Cookie{Name: "session_token", Value: token})
-	rec := httptest.NewRecorder()
-	handler(rec, req)
+	rec := testutil.RecordResponse(req, handler)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("session revoked between authentication and write committed or was misreported: HTTP %d", rec.Code)
 	}
-	if err := a.syncSavedConfig(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.syncSavedConfig(t.Context()))
 	if a.ConfigSnapshot().DebugEnabled || a.ConfigSnapshot().AdminPass == base.AdminPass {
 		t.Fatal("the stale browser session overwrote the winning configuration")
 	}

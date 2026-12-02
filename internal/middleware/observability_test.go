@@ -54,8 +54,7 @@ func TestDiagnosticsStreamingAndExactlyOneOutcome(t *testing.T) {
 	}))))
 	req := httptest.NewRequest("POST", "/grok/v1/responses", strings.NewReader(original))
 	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, req)
+	recorder := testutil.RecordResponse(req, handler.ServeHTTP)
 	testutil.False(t, recorder.Body.String() != "data: hello\n\n" || !recorder.Flushed, "streaming changed")
 	testutil.Equal(t, len(outcomes), 1)
 	o := outcomes[0]
@@ -85,8 +84,7 @@ func TestDiagnosticsPreservesSuccessfulStructuredRawResponse(t *testing.T) {
 	})))
 	req := httptest.NewRequest("POST", "/cline/v1/messages", strings.NewReader(`{"model":"test","messages":[]}`))
 	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, req)
+	recorder := testutil.RecordResponse(req, handler.ServeHTTP)
 	b, err := store.Get(context.Background(), recorder.Header().Get(TraceIDHeader))
 	testutil.Falsef(t, err != nil || b == nil, "diagnostics=%v err=%v", b, err)
 	for _, section := range b.Sections {

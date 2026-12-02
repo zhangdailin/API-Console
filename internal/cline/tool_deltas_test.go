@@ -1,6 +1,7 @@
 package cline
 
 import (
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 	"strings"
 	"testing"
@@ -12,16 +13,10 @@ func TestStreamedToolArgumentsAndInvalidTerminal(t *testing.T) {
 		var events []string
 		emit := func(m upstream.SSEMessage) { events = append(events, m.Type) }
 		_, err := consumeStream(strings.NewReader(input), true, emit, true)
-		if len(events) == 0 || events[0] != "model.tool-call-delta" {
-			t.Fatalf("no early arguments: %v", events)
-		}
+		testutil.Falsef(t, len(events) == 0 || events[0] != "model.tool-call-delta", "no early arguments: %v", events)
 		if args == `{` {
-			if err == nil {
-				t.Fatal("invalid partial JSON accepted")
-			}
-			if len(events) != 1 {
-				t.Fatalf("invalid tool completed: %v", events)
-			}
+			testutil.False(t, err == nil, "invalid partial JSON accepted")
+			testutil.Falsef(t, len(events) != 1, "invalid tool completed: %v", events)
 		} else if err != nil {
 			t.Fatal(err)
 		}

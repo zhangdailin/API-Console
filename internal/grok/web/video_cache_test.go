@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestWriteVideoStreamPublishesOnlyCompleteBoundedFiles(t *testing.T) {
@@ -24,23 +26,15 @@ func TestWriteVideoStreamPublishesOnlyCompleteBoundedFiles(t *testing.T) {
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			err := writeVideoStream(target, fixture.body, 4)
-			if (err != nil) != fixture.fail {
-				t.Fatalf("writeVideoStream: %v", err)
-			}
+			testutil.Falsef(t, (err != nil) != fixture.fail, "writeVideoStream: %v", err)
 			files, err := os.ReadDir(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if fixture.fail {
-				if len(files) != 0 {
-					t.Fatalf("partial files remain: %v", files)
-				}
+				testutil.Falsef(t, len(files) != 0, "partial files remain: %v", files)
 				return
 			}
 			content, err := os.ReadFile(target)
-			if len(files) != 1 || err != nil || string(content) != "1234" {
-				t.Fatalf("invalid published file: %q, %v", content, err)
-			}
+			testutil.Falsef(t, len(files) != 1 || err != nil || string(content) != "1234", "invalid published file: %q, %v", content, err)
 		})
 	}
 }

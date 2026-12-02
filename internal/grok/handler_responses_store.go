@@ -27,7 +27,7 @@ func (h *Handler) handleNativeCLIResponsesAt(w http.ResponseWriter, r *http.Requ
 	// Native Responses bypasses the chat handler that normally installs Grok's
 	// model context. Keep the upstream model on every selection/request/retry so a
 	// model-scoped Free refusal cannot be escalated into a 24-hour account block.
-	r = r.WithContext(WithRequestModel(r.Context(), spec.UpstreamModel))
+	r = r.WithContext(requestModel.With(r.Context(), spec.UpstreamModel))
 	if err := validatePayloadReasoning(payload); err != nil {
 		writeResponsesAPIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return

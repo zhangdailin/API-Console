@@ -7,6 +7,7 @@ import (
 
 	"orchids-api/internal/loadbalancer"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestAccountStatsLimitsQueuedAndInFlightOperations(t *testing.T) {
@@ -23,9 +24,7 @@ func TestAccountStatsLimitsQueuedAndInFlightOperations(t *testing.T) {
 	if h.enqueueAccountStats(accountStatsDelta{operationID: inFlight.operationID}) {
 		t.Fatal("a duplicate must not displace the operation being persisted")
 	}
-	if err := h.applyPendingAccountStats(t.Context(), inFlight); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, h.applyPendingAccountStats(t.Context(), inFlight))
 	if !h.enqueueAccountStats(accountStatsDelta{operationID: "after-expiry"}) {
 		t.Fatal("settling an expired operation did not release its slot")
 	}
@@ -38,20 +37,14 @@ func TestAccountStatsFlushSkipsDeletedAccount(t *testing.T) {
 	deleted := &store.Account{AccountType: "cline", Enabled: true}
 	healthy := &store.Account{AccountType: "cline", Enabled: true}
 	for _, row := range []*store.Account{deleted, healthy} {
-		if err := s.CreateAccount(ctx, row); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, s.CreateAccount(ctx, row))
 	}
-	if err := s.DeleteAccount(ctx, deleted.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.DeleteAccount(ctx, deleted.ID))
 	for _, delta := range []accountStatsDelta{
 		{accountID: deleted.ID, operationID: "deleted", usage: 20, count: 1, completedAt: time.Now()},
 		{accountID: healthy.ID, operationID: "healthy", usage: 10, count: 1, completedAt: time.Now()},
 	} {
-		if !h.enqueueAccountStats(delta) {
-			t.Fatal("setup could not enqueue statistics")
-		}
+		testutil.True(t, h.enqueueAccountStats(delta), "setup could not enqueue statistics")
 	}
 	// First verify the deleted account directly: iteration over the pending map
 	// must not accidentally let the healthy operation hide a permanent error.

@@ -32,9 +32,7 @@ go test -race -count=1 -p 1 -timeout 15m ./...
 | check-provider-registry.sh | CI 与发布依赖的生成一致性校验，-check 不重写文件 |
 | check-file-size.sh | CI 非测试 Go 文件大小门槛 |
 | check-file-size.ps1 | Windows 本地对应检查 |
-| provider-performance.ps1 | 本地基准参数包装，恢复环境变量 |
 | deploy-orchids.sh | 旧主机部署示例，不是完整业务验收 |
-| verify-coding-protocols.py | 特定主机绑定的历史真实上游验证工具 |
 | preview-flow.go | 仅监听 loopback 的实时拓扑模板预览，不连接 Redis 或上游 |
 | verify-flow-screen.cjs | Playwright 驱动真实浏览器，检查拓扑布局、交互和异常状态并输出截图 / 视频 |
 | flow-screen-fixture.cjs | 供浏览器验收与离线演示使用的显式模拟流量 |
@@ -82,9 +80,9 @@ Windows 本地检查使用 `GOARCH=amd64`。跨平台静态分析 Linux 代码�
 
 ## 6. 性能验证
 
-provider-performance.ps1 驱动本地 BenchmarkProviderLocal，可选择通道、开环、预热、GC 与目标门槛。固定 cpu=18 等参数是该基准配置，不是所有机器的合理运行配置。
+使用 `go test ./internal/handler -run '^$' -bench . -benchmem` 测量本地处理开销。需要测量实际网关的流式吞吐时，使用 `go run ./cmd/apibench -help` 查看参数，并指定已授权的端点和模型。
 
-本地子路径吞吐不包含完整公网、Redis、代理、真实模型耗时与计费成本；不能声称网关实际达到相同 RPS。历史 overlay 与当前结构可能不兼容，按当前脚本参数使用。
+本地基准不包含公网、Redis、代理和真实模型的耗时，不能用来推算网关实际吞吐。
 
 ## 7. 真实上游探针
 
@@ -93,8 +91,6 @@ provider-performance.ps1 驱动本地 BenchmarkProviderLocal，可选择通道�
 ```bash
 rg -n 'go:build live|func TestLive|WB_LIVE|TLS_PROBE' internal
 ```
-
-历史 verify-coding-protocols.py 绑定配置目录、服务名、13002 端口及 Linux /proc，会读取生产进程密钥并复制账号快照。它不是即插即用的公开测试入口；运行可能消耗真实额度，需隔离命名空间、明确账号和精确清理对象。
 
 ## 8. 文档与交付
 

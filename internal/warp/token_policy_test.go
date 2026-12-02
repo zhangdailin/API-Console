@@ -14,6 +14,7 @@ import (
 
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 )
 
 func TestLargeWarpContextAndDefinitionsReachWireIntact(t *testing.T) {
@@ -27,21 +28,15 @@ func TestLargeWarpContextAndDefinitionsReachWireIntact(t *testing.T) {
 		t.Fatalf("large current turn rejected or changed: %v", err)
 	}
 	raw, err := buildRequest(req.Model, prepared)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var wire warpapi.Request
-	if proto.Unmarshal(raw, &wire) != nil {
-		t.Fatal("invalid protobuf")
-	}
+	testutil.False(t, proto.Unmarshal(raw, &wire) != nil, "invalid protobuf")
 	inputs := wire.GetInput().GetUserInputs().GetInputs()
 	tools := wire.GetMcpContext().GetServers()[0].GetTools()
 	if len(inputs) != 1 || inputs[0].GetUserQuery().GetQuery() != user || len(tools) != 1 || tools[0].GetDescription() != description || !reflect.DeepEqual(tools[0].GetInputSchema().AsMap(), schema) {
 		t.Fatal("large query, description or schema was truncated on the wire")
 	}
-	if !wire.GetSettings().GetShouldPreserveFileContentInHistory() {
-		t.Fatal("upstream file-content history preservation is disabled")
-	}
+	testutil.True(t, wire.GetSettings().GetShouldPreserveFileContentInHistory(), "upstream file-content history preservation is disabled")
 }
 
 func TestToolResultsFollowedByContextRemainTypedAndOwned(t *testing.T) {
@@ -63,9 +58,7 @@ func TestToolResultsFollowedByContextRemainTypedAndOwned(t *testing.T) {
 				t.Fatalf("mixed current user turn lost typed results, text or history: %v", err)
 			}
 			after, _ := json.Marshal(req)
-			if string(before) != string(after) {
-				t.Fatal("normalization mutated caller-owned blocks")
-			}
+			testutil.False(t, string(before) != string(after), "normalization mutated caller-owned blocks")
 			ctx := bindingAuthContext(t, 1, "synthetic-full-context-owner")
 			c := NewFromAccount(testAccount(), testConfig("https://private.invalid"))
 			c.account.ID = 7
@@ -74,18 +67,14 @@ func TestToolResultsFollowedByContextRemainTypedAndOwned(t *testing.T) {
 				calls++
 				var wire warpapi.Request
 				raw, readErr := io.ReadAll(r.Body)
-				if readErr != nil || proto.Unmarshal(raw, &wire) != nil {
-					t.Fatal("invalid continuation protobuf")
-				}
+				testutil.False(t, readErr != nil || proto.Unmarshal(raw, &wire) != nil, "invalid continuation protobuf")
 				inputs := wire.GetInput().GetUserInputs().GetInputs()
 				if len(inputs) != 2 || inputs[0].GetToolCallResult().GetToolCallId() != "call-8" || inputs[1].GetUserQuery().GetQuery() != prepared.CurrentText || len(wire.GetTaskContext().GetTasks()) != 1 {
 					t.Fatal("typed result/current context lost on bound wire")
 				}
 				result := inputs[0].GetToolCallResult().GetCallMcpTool()
 				if isError {
-					if result.GetError().GetMessage() != resultText {
-						t.Fatal("large tool error result was truncated")
-					}
+					testutil.False(t, result.GetError().GetMessage() != resultText, "large tool error result was truncated")
 				} else if result.GetSuccess().GetResults()[0].GetText().GetText() != resultText {
 					t.Fatal("large tool success result was truncated")
 				}

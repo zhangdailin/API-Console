@@ -8,6 +8,8 @@ import (
 
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/proto"
+
+	"orchids-api/internal/testutil"
 )
 
 func mcpContextSnapshot(t *testing.T, ids ...*string) []byte {
@@ -19,9 +21,7 @@ func mcpContextSnapshot(t *testing.T, ids ...*string) []byte {
 	a := newContinuationAccumulator(nil)
 	continuationApply(t, a, continuationCreate(messages...))
 	raw, err := a.snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return raw
 }
 
@@ -45,17 +45,13 @@ func TestMCPInstallationIDPersistsAcrossBoundContinuations(t *testing.T) {
 			before := bytes.Clone(initial)
 			prepared := preparedRequest{Query: "hello", Tools: []mcpTool{{Name: "echo", Schema: map[string]any{"type": "object"}}}, RootTaskContext: initial}
 			first, err := buildRequest("model-a", prepared)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			second, err := buildRequest("model-a", prepared)
 			if err != nil || !bytes.Equal(first, second) || !bytes.Equal(before, initial) {
 				t.Fatal("installation routing changed deterministic output or mutated private history")
 			}
 			var request warpapi.Request
-			if proto.Unmarshal(first, &request) != nil {
-				t.Fatal("invalid request")
-			}
+			testutil.False(t, proto.Unmarshal(first, &request) != nil, "invalid request")
 			servers := request.GetMcpContext().GetServers()
 			if len(servers) != 1 || servers[0].GetId() != tc.want || servers[0].HasIdentity() {
 				t.Fatal("owned installation changed or fabricated a managed identity")

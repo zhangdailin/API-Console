@@ -12,6 +12,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 const rotationCatalogResponse = `{"data":{"user":{"__typename":"UserOutput","user":{"workspaces":[{"featureModelChoice":{"agentMode":{"choices":[{"id":"rotated-model","disableReason":null}]}}}]}}}}`
@@ -20,9 +21,7 @@ func catalogRotationStore(t *testing.T) *store.Store {
 	t.Helper()
 	mini := miniredis.RunT(t)
 	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "warp-catalog-rotation:", CredentialEncryptionKey: []byte("01234567890123456789012345678901")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
@@ -59,9 +58,7 @@ func TestCatalogRotationPersistsAuthenticatedGeneration(t *testing.T) {
 						AttemptedAt: acc.WarpModelsSyncedAt, SyncedAt: acc.WarpModelsSyncedAt,
 						Windows: []store.WarpQuotaWindow{{Scope: "workspace_monthly", Unit: "credits", Limit: &limit, Used: &used, Remaining: &remaining}},
 					}
-					if err := s.CreateAccount(ctx, acc); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, s.CreateAccount(ctx, acc))
 					original := acc.Clone()
 					var refreshes, catalogs, quotas atomic.Int64
 					var beforeCatalog *store.Account
@@ -80,9 +77,7 @@ func TestCatalogRotationPersistsAuthenticatedGeneration(t *testing.T) {
 							switch r.URL.Query().Get("op") {
 							case "GetRequestLimitInfo":
 								quotas.Add(1)
-								if catalogs.Load() != 1 {
-									t.Error("quota read preceded catalog authentication")
-								}
+								testutil.CheckFalse(t, catalogs.Load() != 1, "quota read preceded catalog authentication")
 								if quotaFailure {
 									http.Error(w, "synthetic billing read failure", http.StatusServiceUnavailable)
 									return
@@ -139,12 +134,8 @@ func TestCatalogRotationPersistsAuthenticatedGeneration(t *testing.T) {
 					switch flow {
 					case "discovery":
 						observation, err := catalog.Observe(ctx, env, acc)
-						if err != nil {
-							t.Fatal(err)
-						}
-						if !reflect.DeepEqual(acc, original) {
-							t.Fatal("Observe mutated the caller's account before Record")
-						}
+						testutil.NoError(t, err)
+						testutil.True(t, reflect.DeepEqual(acc, original), "Observe mutated the caller's account before Record")
 						if len(observation.Models) != 1 || observation.Models[0].ID != "rotated-model" || !observation.Record(acc, time.Now()) {
 							t.Fatal("catalog did not record the successful observation")
 						}
@@ -172,16 +163,12 @@ func TestCatalogRotationPersistsAuthenticatedGeneration(t *testing.T) {
 						t.Fatal("recorded account does not carry the authenticated credential generation without replacement intent")
 					}
 					got, err := s.GetAccount(ctx, acc.ID)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					if !slices.Equal(got.WarpModelIDs, []string{"rotated-model"}) || !(capabilities{}).SupportsModel(got, "rotated-model") || (capabilities{}).SupportsModel(got, "model-a") {
 						t.Fatal("persisted catalog was not immediately usable for exact model selection")
 					}
 					if flow == "discovery" {
-						if !reflect.DeepEqual(got.WarpQuota, beforeCatalog.WarpQuota) {
-							t.Fatal("catalog discovery changed the quota snapshot")
-						}
+						testutil.True(t, reflect.DeepEqual(got.WarpQuota, beforeCatalog.WarpQuota), "catalog discovery changed the quota snapshot")
 					} else {
 						q := got.WarpQuota
 						if q.Source != quotaSource || !q.AttemptedAt.After(beforeCatalog.WarpQuota.AttemptedAt) || !reflect.DeepEqual(acc.WarpQuota, q) {
@@ -214,9 +201,7 @@ func TestCatalogRotationPersistsAuthenticatedGeneration(t *testing.T) {
 					}
 					if disable {
 						enabled, err := s.GetEnabledAccounts(ctx)
-						if err != nil || len(enabled) != 0 {
-							t.Fatal("catalog persistence re-enabled the operator-disabled account")
-						}
+						testutil.False(t, err != nil || len(enabled) != 0, "catalog persistence re-enabled the operator-disabled account")
 					}
 				})
 			}
@@ -228,9 +213,7 @@ func TestCatalogObservationRejectsLaterCredentialReplacement(t *testing.T) {
 	ctx := t.Context()
 	s := catalogRotationStore(t)
 	acc := testAccount()
-	if err := s.CreateAccount(ctx, acc); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(ctx, acc))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/graphql/v2" {
 			t.Error("unexpected request")
@@ -242,24 +225,16 @@ func TestCatalogObservationRejectsLaterCredentialReplacement(t *testing.T) {
 	defer server.Close()
 	catalog := catalogPort()
 	observation, err := catalog.Observe(ctx, provider.Env{Config: testConfig(server.URL), Store: s}, acc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if err := s.UpdateWarpCredentials(ctx, acc.ID, store.WarpCredentialPatch{ExpectedRefreshToken: acc.WarpRefreshToken, AccessToken: "synthetic-later-access", RefreshToken: "synthetic-later-refresh", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	before, err := s.GetAccount(ctx, acc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !observation.Record(acc, time.Now()) {
-		t.Fatal("successful observation was not recorded")
-	}
+	testutil.NoError(t, err)
+	testutil.True(t, observation.Record(acc, time.Now()), "successful observation was not recorded")
 	if err := catalog.Persist(ctx, s, acc); err == nil {
 		t.Fatal("catalog observed under a previous credential generation was accepted")
 	}
 	got, err := s.GetAccount(ctx, acc.ID)
-	if err != nil || !reflect.DeepEqual(got, before) {
-		t.Fatal("rejected catalog persistence changed the authoritative account")
-	}
+	testutil.False(t, err != nil || !reflect.DeepEqual(got, before), "rejected catalog persistence changed the authoritative account")
 }

@@ -8,7 +8,18 @@ import (
 	"testing"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
+
+func TestModelScopeKeepsBuildAndWebIndependent(t *testing.T) {
+	const build, web ModelScope = store.GrokProviderBuild, store.GrokProviderWeb
+	ctx := build.With(t.Context(), " Grok-4.7 ")
+	testutil.False(t, web.From(ctx) != "", "Web inherited the Build model")
+	ctx = web.With(ctx, "Grok-Chat-Fast")
+	if build.From(ctx) != "grok-4.7" || web.From(ctx) != "grok-chat-fast" {
+		t.Fatal("selecting a Web model changed the Build model or failed to normalize it")
+	}
+}
 
 func TestRetryAccountSwitchReleasesPreviousSlotAndEnforcesLimit(t *testing.T) {
 	type session struct {
@@ -28,37 +39,27 @@ func TestRetryAccountSwitchReleasesPreviousSlotAndEnforcesLimit(t *testing.T) {
 			current.released = true
 		},
 		Call: func() (*http.Response, error) {
-			if current.released || (current.account.ID == 2 && rebuilds != 1) {
-				t.Fatal("called without the current reservation and payload")
-			}
+			testutil.False(t, current.released || (current.account.ID == 2 && rebuilds != 1), "called without the current reservation and payload")
 			calls = append(calls, current.account.ID)
 			return nil, refused
 		},
 		Next: func(used []int64) (*session, error) {
-			if !slices.Equal(used, []int64{1}) || !current.released {
-				t.Fatal("previous account was not excluded or released")
-			}
+			testutil.False(t, !slices.Equal(used, []int64{1}) || !current.released, "previous account was not excluded or released")
 			return &session{account: &store.Account{ID: 2}}, nil
 		},
 		Rebuild: func() error {
-			if current.account.ID != 2 {
-				t.Fatal("rebuild ran before adopting the next reservation")
-			}
+			testutil.False(t, current.account.ID != 2, "rebuild ran before adopting the next reservation")
 			rebuilds++
 			return nil
 		},
 		Audit: func(a Attempt) {
-			if a.Number != len(calls) || !errors.Is(a.Err, refused) {
-				t.Fatal("audit lost attempt number or failure")
-			}
+			testutil.False(t, a.Number != len(calls) || !errors.Is(a.Err, refused), "audit lost attempt number or failure")
 			audited = append(audited, a.Account.ID)
 		},
 		MarkFailure:  func(acc *store.Account, _ error) { marked = append(marked, acc.ID) },
 		ShouldSwitch: func(error) bool { return true },
 		Wait: func(error) error {
-			if !current.released {
-				t.Fatal("held the previous account slot while waiting")
-			}
+			testutil.True(t, current.released, "held the previous account slot while waiting")
 			return nil
 		},
 	})
@@ -90,7 +91,5 @@ func TestRetryAccountSwitchCancellationLeavesReservationToCaller(t *testing.T) {
 		},
 		Release: func() { t.Fatal("cancellation released the caller's reservation") },
 	})
-	if !errors.Is(err, cause) || !audited {
-		t.Fatalf("err=%v audited=%t", err, audited)
-	}
+	testutil.Falsef(t, !errors.Is(err, cause) || !audited, "err=%v audited=%t", err, audited)
 }

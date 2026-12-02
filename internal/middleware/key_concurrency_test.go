@@ -33,8 +33,7 @@ func TestAPIKeyConcurrencyRejectsSecondActiveRequest(t *testing.T) {
 
 	second := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	second.Header.Set("Authorization", "Bearer one")
-	secondResult := httptest.NewRecorder()
-	wrapped(secondResult, second)
+	secondResult := testutil.RecordResponse(second, wrapped)
 	testutil.Equal(t, secondResult.Code, http.StatusTooManyRequests)
 	close(release)
 	<-done
@@ -63,8 +62,7 @@ func TestAPIKeyConcurrencyUsesSharedAtomicTracker(t *testing.T) {
 	<-entered
 	second := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	second.Header.Set("Authorization", "Bearer shared")
-	recorder := httptest.NewRecorder()
-	wrapped(recorder, second)
+	recorder := testutil.RecordResponse(second, wrapped)
 	testutil.Equal(t, recorder.Code, http.StatusTooManyRequests)
 	close(release)
 	<-done

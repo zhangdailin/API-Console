@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"orchids-api/internal/debug"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -62,15 +63,9 @@ func TestWarpReportsMatchedFallbackUnknownAndAbsentModels(t *testing.T) {
 			}
 			sections := capture.Bundle().Sections
 			var diagnostic generationDiagnostic
-			if len(sections) != 1 || json.Unmarshal([]byte(sections[0].Payload), &diagnostic) != nil {
-				t.Fatal("model diagnostic missing")
-			}
-			if (diagnostic.ModelUsed != nil) != (tc.model != "") {
-				t.Fatal("matched/absent metadata conflated")
-			}
-			if tc.wantStatus == "redacted" && strings.Contains(sections[0].Payload, tc.model) {
-				t.Fatal("unadvertised model leaked")
-			}
+			testutil.False(t, len(sections) != 1 || json.Unmarshal([]byte(sections[0].Payload), &diagnostic) != nil, "model diagnostic missing")
+			testutil.False(t, (diagnostic.ModelUsed != nil) != (tc.model != ""), "matched/absent metadata conflated")
+			testutil.False(t, tc.wantStatus == "redacted" && strings.Contains(sections[0].Payload, tc.model), "unadvertised model leaked")
 		})
 	}
 }
@@ -86,9 +81,7 @@ func TestWarpModelObservationUsesLatestEffectiveCommittedMessage(t *testing.T) {
 		if end == commit {
 			want = "model-b"
 		}
-		if err != nil || result.ModelUsed == nil || result.ModelUsed.ID != want {
-			t.Fatalf("model transaction observation: %v", err)
-		}
+		testutil.Falsef(t, err != nil || result.ModelUsed == nil || result.ModelUsed.ID != want, "model transaction observation: %v", err)
 	}
 	update := testAction(warpapi.ClientAction_builder{UpdateTaskMessage: warpapi.ClientAction_UpdateTaskMessage_builder{TaskId: proto.String("root"), Message: observedModelMessage("model", "unselected-private-id", true), Mask: &fieldmaskpb.FieldMask{Paths: []string{"model_used.is_fallback"}}}.Build()}.Build())
 	stream := integrityStream(t, compatRootTask("root", observedModelMessage("model", "model-a", false)), update, integrityTaskMessages(continuationText("answer", "OK")), testDone())
@@ -102,12 +95,8 @@ func TestWarpContinuationCannotReuseInheritedModelAsCurrentEvidence(t *testing.T
 	state := newContinuationAccumulator(nil)
 	continuationApply(t, state, continuationCreate(observedModelMessage("old-model", "model-b", true)))
 	initial, err := state.snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	stream := integrityStream(t, integrityTaskMessages(observedModelMessage("old-model", "model-b", true), continuationText("answer", "OK")), testDone())
 	result, err := readStreamWithContext(strings.NewReader(stream), "model-a", initial)
-	if err != nil || result.ModelUsed != nil {
-		t.Fatalf("inherited model presented as new evidence: %v", err)
-	}
+	testutil.Falsef(t, err != nil || result.ModelUsed != nil, "inherited model presented as new evidence: %v", err)
 }

@@ -18,6 +18,7 @@ import (
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/prompt"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestDoubaoFileReferencesAreOwnerScoped(t *testing.T) {
@@ -26,13 +27,9 @@ func TestDoubaoFileReferencesAreOwnerScoped(t *testing.T) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	part, err := form.CreateFormFile("file", "notes.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, _ = io.WriteString(part, "# owner-only notes")
-	if err := form.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, form.Close())
 	req := httptest.NewRequest(http.MethodPost, "/doubao/v1/files", &body)
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	req = req.WithContext(middleware.WithAPIKeyFingerprint(req.Context(), "owner-a"))
@@ -45,9 +42,7 @@ func TestDoubaoFileReferencesAreOwnerScoped(t *testing.T) {
 
 	client := &Client{store: s}
 	var block prompt.ContentBlock
-	if err := json.Unmarshal(fmt.Appendf(nil, `{"type":"file","file":{"file_id":%q}}`, uploaded.ID), &block); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(fmt.Appendf(nil, `{"type":"file","file":{"file_id":%q}}`, uploaded.ID), &block))
 	file, ok, err := client.chatAttachment(req.Context(), block)
 	if err != nil || !ok || file.name != "notes.md" || string(file.data) != "# owner-only notes" {
 		t.Fatalf("failed to resolve the owner's file: %v", err)
@@ -112,9 +107,7 @@ func TestDoubaoVideoSwitchesOnlyOnDefiniteQuotaDecline(t *testing.T) {
 			b.ClientCookie = `{"sessionid":"second"}`
 			b.UserID = "user-b"
 			for _, account := range []*store.Account{a, b} {
-				if err := s.CreateAccount(t.Context(), account); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, s.CreateAccount(t.Context(), account))
 			}
 			calls := make(chan string, 8)
 			cfg, closeUpstream := mediaTestUpstream(t, func(w http.ResponseWriter, r *http.Request, payload map[string]any) {
@@ -160,9 +153,7 @@ func TestDoubaoVideoSwitchesOnlyOnDefiniteQuotaDecline(t *testing.T) {
 				t.Fatalf("accepted task failure was not reported: %s", result.Body.String())
 			}
 			account, err := s.GetAccount(t.Context(), a.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			now := time.Now()
 			if cooled := store.ModelCooldownKind(account, VideoModel, now) != ""; cooled == tc.accepted ||
 				!account.Enabled || account.StatusCode != "" || store.ModelCooldownKind(account, ImageModel, now) != "" {

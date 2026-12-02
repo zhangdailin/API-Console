@@ -20,6 +20,7 @@ import (
 
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -29,30 +30,22 @@ func recoveryFixture(t *testing.T) (context.Context, callBinding, upstream.Upstr
 	accumulator := newContinuationAccumulator(nil)
 	continuationApply(t, accumulator, continuationCreate(continuationText("original", "synthetic original")))
 	root, err := accumulator.snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	binding := callBinding{ConversationID: "conv-recovery", RootTaskContext: root, ToolRounds: 1}
 	req := historyRequest(textMessage("user", "echo"), prompt.Message{Role: "assistant", Content: prompt.MessageContent{Blocks: []prompt.ContentBlock{{Type: "tool_use", ID: "call-recovery", Name: "echo", Input: map[string]any{}}}}}, prompt.Message{Role: "user", Content: prompt.MessageContent{Blocks: []prompt.ContentBlock{{Type: "tool_result", ToolUseID: "call-recovery", Content: "synthetic-result"}}}})
 	req.Tools = []any{map[string]any{"name": "echo", "input_schema": map[string]any{"type": "object"}}}
 	continuationApply(t, accumulator, warpapi.ClientAction_builder{UpdateTaskServerData: warpapi.ClientAction_UpdateTaskServerData_builder{TaskId: proto.String("root"), ServerData: proto.String("accepted-failed-turn")}.Build()}.Build())
 	checkpoint, err := accumulator.snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return ctx, binding, req, streamResult{ConversationID: "conv-recovery", RecoverySafe: true, RecoveryContext: checkpoint}
 }
 
 func recoveryTestDigest(t *testing.T, req upstream.UpstreamRequest) string {
 	t.Helper()
 	prepared, err := validateRequest(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	digest, err := recoveryDigest(req, prepared)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return digest
 }
 
@@ -63,17 +56,13 @@ func TestRecoveryCASConcurrentHeadAndOriginalClaimPreserved(t *testing.T) {
 	ctx, original, req, result := recoveryFixture(t)
 	digest := recoveryTestDigest(t, req)
 	first := recoveryTestClient(toolClaimRedisStore(t, mini))
-	if err := first.bindings.claimToolTurn(ctx, 7, req.Model, []string{"call-recovery"}, original); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, first.bindings.claimToolTurn(ctx, 7, req.Model, []string{"call-recovery"}, original))
 	if !first.finishRecovery(ctx, 7, req.Model, []string{"call-recovery"}, digest, original, nil, nil, result, true, "optional-request-id") {
 		t.Fatal("safe paid failure did not save checkpoint")
 	}
 	clients := []*Client{first, recoveryTestClient(toolClaimRedisStore(t, mini))}
 	head, raw, err := first.loadRecovery(ctx, 7, req.Model, []string{"call-recovery"}, digest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	const contenders = 24
 	var winners atomic.Int64
 	var wg sync.WaitGroup
@@ -115,22 +104,14 @@ func TestRecoveryHasNoAttemptQuotaAcrossCheckpointsAndConversationHeads(t *testi
 			}
 			digest := recoveryTestDigest(t, req)
 			ids := []string{"call-recovery"}
-			if !c.finishRecovery(ctx, 7, req.Model, ids, digest, original, nil, nil, result, true, "") {
-				t.Fatal("missing checkpoint")
-			}
+			testutil.True(t, c.finishRecovery(ctx, 7, req.Model, ids, digest, original, nil, nil, result, true, ""), "missing checkpoint")
 			for attempt := 0; attempt < 12; attempt++ {
 				head, raw, err := c.loadRecovery(ctx, 7, req.Model, ids, digest)
-				if err != nil {
-					t.Fatalf("load attempt %d: %v", attempt, err)
-				}
+				testutil.Falsef(t, err != nil, "load attempt %d: %v", attempt, err)
 				running, reserved, err := c.reserveRecovery(ctx, head, raw)
-				if err != nil {
-					t.Fatalf("reserve attempt %d: %v", attempt, err)
-				}
+				testutil.Falsef(t, err != nil, "reserve attempt %d: %v", attempt, err)
 				available := c.finishRecovery(ctx, 7, req.Model, ids, digest, original, &running, reserved, result, true, "")
-				if !available {
-					t.Fatal("valid explicit recovery blocked by a generation quota")
-				}
+				testutil.True(t, available, "valid explicit recovery blocked by a generation quota")
 			}
 			if _, _, err := c.loadRecovery(ctx, 7, req.Model, ids, digest); err != nil {
 				t.Fatal("valid failed checkpoint became unavailable")
@@ -141,9 +122,7 @@ func TestRecoveryHasNoAttemptQuotaAcrossCheckpointsAndConversationHeads(t *testi
 				t.Fatal("new failed head could not be persisted")
 			}
 			head, raw, err := c.loadRecovery(ctx, 7, req.Model, newIDs, digest)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if _, _, err := c.reserveRecovery(ctx, head, raw); err != nil {
 				t.Fatal("new failed head blocked by a conversation-wide quota")
 			}
@@ -156,9 +135,7 @@ func TestRecoveryScopeDigestAndCheckpointValidation(t *testing.T) {
 	c := recoveryTestClient(newBindingStore())
 	digest := recoveryTestDigest(t, req)
 	ids := []string{"call-recovery"}
-	if !c.finishRecovery(ctx, 7, req.Model, ids, digest, original, nil, nil, result, true, "") {
-		t.Fatal("missing checkpoint")
-	}
+	testutil.True(t, c.finishRecovery(ctx, 7, req.Model, ids, digest, original, nil, nil, result, true, ""), "missing checkpoint")
 	for _, tc := range []struct {
 		ctx     context.Context
 		account int64
@@ -190,9 +167,7 @@ func TestRecoveryScopeDigestAndCheckpointValidation(t *testing.T) {
 	} {
 		changed := req
 		mutation(&changed)
-		if recoveryTestDigest(t, changed) == digest {
-			t.Fatal("changed body not bound by recovery digest")
-		}
+		testutil.False(t, recoveryTestDigest(t, changed) == digest, "changed body not bound by recovery digest")
 	}
 	for _, unsafe := range []streamResult{
 		{}, {RecoverySafe: true, ConversationID: "foreign", RecoveryContext: result.RecoveryContext},
@@ -206,9 +181,7 @@ func TestRecoveryScopeDigestAndCheckpointValidation(t *testing.T) {
 	// Final success invalidates an already claimed head even if parser fields exist.
 	head, raw, _ := c.loadRecovery(ctx, 7, req.Model, ids, digest)
 	running, reserved, err := c.reserveRecovery(ctx, head, raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if c.finishRecovery(ctx, 7, req.Model, ids, digest, original, &running, reserved, result, false, "") {
 		t.Fatal("success remained recoverable")
 	}
@@ -223,18 +196,14 @@ func TestRecoveryRedisNoPaidLimitExpiryAndStoreFailures(t *testing.T) {
 	c := recoveryTestClient(toolClaimRedisStore(t, mini))
 	digest := recoveryTestDigest(t, req)
 	ids := []string{"call-recovery"}
-	if !c.finishRecovery(ctx, 7, req.Model, ids, digest, original, nil, nil, result, true, "") {
-		t.Fatal("missing checkpoint")
-	}
+	testutil.True(t, c.finishRecovery(ctx, 7, req.Model, ids, digest, original, nil, nil, result, true, ""), "missing checkpoint")
 	head, raw, _ := c.loadRecovery(ctx, 7, req.Model, ids, digest)
 	attempts, paid := recoveryCounterKeys(c.bindings, head)
 	mini.Set(paid, "100")
 	if _, _, err := c.reserveRecovery(ctx, head, raw); err != nil {
 		t.Fatal("valid resume blocked by persisted paid-turn count")
 	}
-	if !mini.Exists(attempts) {
-		t.Fatal("resume lost its observational counter")
-	}
+	testutil.True(t, mini.Exists(attempts), "resume lost its observational counter")
 	mini.Del(paid)
 	for _, key := range mini.Keys() {
 		if strings.Contains(key, "conv-recovery") || strings.Contains(key, "call-recovery") || mini.TTL(key) != recoveryTTL {
@@ -256,9 +225,7 @@ func TestRecoveryClientRejectsUndeclaredToolInFailedCheckpoint(t *testing.T) {
 	ctx, original, req, _ := recoveryFixture(t)
 	s := catalogRotationStore(t)
 	account := testAccount()
-	if err := s.CreateAccount(ctx, account); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(ctx, account))
 	call := mcpToolCallEvent(t, "foreign-call", "undeclared", map[string]any{})
 	message := call.GetClientActions().GetActions()[0].GetAddMessagesToTask().GetMessages()[0]
 	message.SetTaskId("root")
@@ -272,9 +239,7 @@ func TestRecoveryClientRejectsUndeclaredToolInFailedCheckpoint(t *testing.T) {
 	}))
 	defer server.Close()
 	client := newClientWithStore(account, testConfig(server.URL), s)
-	if !client.bindings.saveScoped(ctx, account.ID, req.Model, "call-recovery", original) {
-		t.Fatal("binding seed failed")
-	}
+	testutil.True(t, client.bindings.saveScoped(ctx, account.ID, req.Model, "call-recovery", original), "binding seed failed")
 	if err := client.SendRequestWithPayload(ctx, req, nil, nil); err == nil || strings.Contains(err.Error(), "explicit resume is available") {
 		t.Fatalf("undeclared tool became recoverable: %v", err)
 	}
@@ -287,9 +252,7 @@ func TestRecoveryClientExplicitResumeUsesOfficialInputOnly(t *testing.T) {
 	ctx, original, req, _ := recoveryFixture(t)
 	s := catalogRotationStore(t)
 	account := testAccount()
-	if err := s.CreateAccount(ctx, account); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(ctx, account))
 	var calls atomic.Int64
 	wires := make(chan *warpapi.Request, 3)
 	failed := integrityStream(t, initEvent(t, original.ConversationID), testAction(warpapi.ClientAction_builder{UpdateTaskServerData: warpapi.ClientAction_UpdateTaskServerData_builder{TaskId: proto.String("root"), ServerData: proto.String("accepted-failed-turn")}.Build()}.Build()))
@@ -322,9 +285,7 @@ func TestRecoveryClientExplicitResumeUsesOfficialInputOnly(t *testing.T) {
 	}))
 	defer server.Close()
 	client := newClientWithStore(account, testConfig(server.URL), s)
-	if !client.bindings.saveScoped(ctx, account.ID, req.Model, "call-recovery", original) {
-		t.Fatal("binding seed failed")
-	}
+	testutil.True(t, client.bindings.saveScoped(ctx, account.ID, req.Model, "call-recovery", original), "binding seed failed")
 	emitted := 0
 	err := client.SendRequestWithPayload(ctx, req, func(upstream.SSEMessage) { emitted++ }, nil)
 	var app *apperrors.AppError
@@ -377,16 +338,12 @@ func TestRecoveryClientExplicitResumeUsesOfficialInputOnly(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].GetId() != "root" || tasks[0].GetServerData() != "accepted-failed-turn" || resumedWire.GetMetadata().GetConversationId() != original.ConversationID {
 		t.Fatal("resume lost current accepted checkpoint or conversation identity")
 	}
-	if len(events) != 2 || events[0].Event["delta"] != "recovered answer" {
-		t.Fatalf("unexpected resumed events: %+v", events)
-	}
+	testutil.Falsef(t, len(events) != 2 || events[0].Event["delta"] != "recovered answer", "unexpected resumed events: %+v", events)
 	for _, explicit := range []bool{false, true} {
 		if err := restarted.SendRequestWithPayload(upstream.WithExplicitResume(ctx, explicit), req, nil, nil); err == nil || calls.Load() != 3 {
 			t.Fatal("completed or consumed request was replayed")
 		}
 	}
 	raw, _ := json.Marshal(req)
-	if !bytes.Contains(raw, []byte("call-recovery")) {
-		t.Fatal("original body mutated")
-	}
+	testutil.True(t, bytes.Contains(raw, []byte("call-recovery")), "original body mutated")
 }

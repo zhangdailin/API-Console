@@ -123,31 +123,18 @@ func DefaultRules() Rules {
 	}
 }
 
-// Evaluate compares a snapshot with the previously firing set and returns the
-// nonAlertableChannels are aggregates that must never raise an alert.
-//
-// "http" collects every request whose path matched no provider prefix: the admin
-// UI's own redirects, health checks, and whatever a public scanner tries. Its
-// failure ratio therefore measures exposure to the internet rather than upstream
-// health, so alerting on it meant a page visit could page the operator.
-//
-// "probe" stays listed for legacy Redis aggregates written by older builds that
-// ran the removed synthetic probe loop; no new probe rows are ever recorded.
-var nonAlertableChannels = map[string]bool{
-	"http":  true,
-	"probe": true,
-}
-
-// IsAlertableChannel reports whether a channel takes part in alerting.
+// IsAlertableChannel excludes infrastructure traffic and historical probe
+// aggregates. Neither is evidence of an upstream provider's health.
 func IsAlertableChannel(channel string) bool {
-	name := strings.ToLower(strings.TrimSpace(channel))
-	if name == "" {
+	switch strings.ToLower(strings.TrimSpace(channel)) {
+	case "", "http", "probe":
 		return false
+	default:
+		return true
 	}
-	return !nonAlertableChannels[name]
 }
 
-// transitions. previous is keyed by Alert.Key.
+// Evaluate compares a snapshot with the previous firing set, keyed by Alert.Key.
 func Evaluate(snapshot Snapshot, previous map[string]Alert, rules Rules) Transition {
 	if rules.MinRequests <= 0 {
 		rules.MinRequests = 1
@@ -162,7 +149,7 @@ func Evaluate(snapshot Snapshot, previous map[string]Alert, rules Rules) Transit
 		// Infrastructure aggregates are counted in the overview but never alerted
 		// on: their failures belong to the internet, not to the upstream, and a
 		// public scanner must not be able to raise a channel alert.
-		if name == "" || !IsAlertableChannel(name) {
+		if !IsAlertableChannel(name) {
 			continue
 		}
 

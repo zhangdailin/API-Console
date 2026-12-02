@@ -41,8 +41,7 @@ func TestAPIKeyAuth(t *testing.T) {
 			if tt.token != "" {
 				req.Header.Set("Authorization", "Bearer "+tt.token)
 			}
-			rec := httptest.NewRecorder()
-			h(rec, req)
+			rec := testutil.RecordResponse(req, h)
 			testutil.Equal(t, rec.Code, tt.wantCode)
 			testutil.Equal(t, called, tt.wantCalled)
 		})
@@ -62,8 +61,7 @@ func TestAPIKeyAuthAcceptsAnthropicHeader(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPost, "/grok/v1/messages", nil)
 	req.Header.Set("x-api-key", "anthropic-key")
-	rec := httptest.NewRecorder()
-	h(rec, req)
+	rec := testutil.RecordResponse(req, h)
 	testutil.Falsef(t, rec.Code != http.StatusNoContent || !called, "status=%d called=%v", rec.Code, called)
 }
 
@@ -81,8 +79,7 @@ func TestAPIKeyAuthAddsNonSecretFingerprint(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	rec := httptest.NewRecorder()
-	h(rec, req)
+	rec := testutil.RecordResponse(req, h)
 	testutil.Equal(t, rec.Code, http.StatusNoContent)
 }
 
@@ -112,8 +109,7 @@ func TestAPIKeyAuthEnforcesDenialsAndModelPolicy(t *testing.T) {
 			})
 			req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 			req.Header.Set("Authorization", "Bearer key")
-			rec := httptest.NewRecorder()
-			h(rec, req)
+			rec := testutil.RecordResponse(req, h)
 			testutil.Equal(t, rec.Code, tt.wantCode)
 			testutil.Falsef(t, (rec.Header().Get("Retry-After") != "") != tt.wantRetry, "Retry-After=%q", rec.Header().Get("Retry-After"))
 		})
@@ -129,8 +125,7 @@ func TestSessionAuth_AdminPassBearer(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	req.Header.Set("Authorization", "Bearer admin123")
-	rec := httptest.NewRecorder()
-	handler(rec, req)
+	rec := testutil.RecordResponse(req, handler)
 
 	testutil.True(t, called, "expected handler to be called")
 	testutil.Equal(t, rec.Code, http.StatusOK)
@@ -144,8 +139,7 @@ func TestSessionAuth_RejectsLegacyQueryCredentials(t *testing.T) {
 	for _, query := range []string{"app_key=admin123", "app_key=admintoken", "public_key=admin123", "public_key=admintoken"} {
 		t.Run(query, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/api/config?"+query, nil)
-			rec := httptest.NewRecorder()
-			handler(rec, req)
+			rec := testutil.RecordResponse(req, handler)
 			testutil.Equal(t, rec.Code, http.StatusUnauthorized)
 		})
 	}
@@ -168,8 +162,7 @@ func TestSessionAuth_PreservesHeaderAndBasicAuth(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/api/config", nil)
 			tt.setup(req)
-			rec := httptest.NewRecorder()
-			handler(rec, req)
+			rec := testutil.RecordResponse(req, handler)
 			testutil.Equal(t, rec.Code, http.StatusNoContent)
 		})
 	}
@@ -194,8 +187,7 @@ func TestSessionAuthMarksOnlyItsOwnUnauthorizedResponse(t *testing.T) {
 			if tc.bearer != "" {
 				req.Header.Set("Authorization", "Bearer "+tc.bearer)
 			}
-			rec := httptest.NewRecorder()
-			handler(rec, req)
+			rec := testutil.RecordResponse(req, handler)
 			testutil.Equal(t, called, tc.called)
 			testutil.Equal(t, rec.Code, http.StatusUnauthorized)
 			testutil.Equal(t, rec.Result().Header.Get("X-Admin-Session-Required"), tc.marker)
@@ -216,8 +208,7 @@ func TestSessionAuthDynamic_UsesLatestCredentials(t *testing.T) {
 	adminPass = "new-pass"
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	req.Header.Set("Authorization", "Bearer new-pass")
-	rec := httptest.NewRecorder()
-	handler(rec, req)
+	rec := testutil.RecordResponse(req, handler)
 
 	testutil.True(t, called, "expected handler to be called")
 	testutil.Equal(t, rec.Code, http.StatusOK)

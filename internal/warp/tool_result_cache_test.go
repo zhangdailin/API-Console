@@ -18,6 +18,7 @@ import (
 
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -50,17 +51,13 @@ func decodeToolResultCacheRequest(t *testing.T, raw json.RawMessage) upstream.Up
 		Messages []prompt.Message `json:"messages"`
 		Tools    []any            `json:"tools"`
 	}
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(raw, &decoded))
 	return upstream.UpstreamRequest{Model: decoded.Model, Messages: decoded.Messages, Tools: decoded.Tools}
 }
 
 func TestToolResultCacheRawAndNormalizedPreserveResult(t *testing.T) {
 	text := toolResultCacheText()
-	if len(text) != 6381 {
-		t.Fatal("synthetic result length drifted")
-	}
+	testutil.False(t, len(text) != 6381, "synthetic result length drifted")
 	for _, ttl := range []string{"", "5m", "1h"} {
 		for _, isError := range []bool{false, true} {
 			for _, blocks := range []bool{false, true} {
@@ -75,29 +72,19 @@ func TestToolResultCacheRawAndNormalizedPreserveResult(t *testing.T) {
 					}
 					req := decodeToolResultCacheRequest(t, raw)
 					before, err := json.Marshal(req)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					prepared, err := validateRequest(req)
-					if err != nil {
-						t.Fatalf("valid normalized tool result rejected: %v", err)
-					}
+					testutil.Falsef(t, err != nil, "valid normalized tool result rejected: %v", err)
 					want := []preparedToolResult{{ID: "call-cache", Name: "echo", Content: text, IsError: isError}}
 					if !reflect.DeepEqual(prepared.ToolResults, want) || prepared.CurrentText != "" {
 						t.Fatal("cache hint changed result identity, tool name, full content or error status")
 					}
-					if !strings.Contains(prepared.Query, `{"query":"safe"}`) {
-						t.Fatal("cache-marked tool history lost its call arguments")
-					}
+					testutil.True(t, strings.Contains(prepared.Query, `{"query":"safe"}`), "cache-marked tool history lost its call arguments")
 					for _, marker := range []string{"cache_control", "ephemeral", "5m", "1h"} {
-						if strings.Contains(prepared.Query, marker) {
-							t.Fatal("cache hint entered the prepared query")
-						}
+						testutil.False(t, strings.Contains(prepared.Query, marker), "cache hint entered the prepared query")
 					}
 					after, err := json.Marshal(req)
-					if err != nil || string(before) != string(after) {
-						t.Fatal("request validation mutated the caller-owned normalized request")
-					}
+					testutil.False(t, err != nil || string(before) != string(after), "request validation mutated the caller-owned normalized request")
 				})
 			}
 		}
@@ -139,9 +126,7 @@ func TestToolResultCacheBoundClientRoundtripPreservesWireAndScope(t *testing.T) 
 				s := catalogRotationStore(t)
 				account := testAccount()
 				account.WarpModelIDs = []string{"model-a", "model-b"}
-				if err := s.CreateAccount(ctx, account); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, s.CreateAccount(ctx, account))
 				// Upstream fallback must not prevent declared tools or weaken
 				// the caller/account/requested-model continuation binding.
 				create := continuationCreate(
@@ -195,18 +180,12 @@ func TestToolResultCacheBoundClientRoundtripPreservesWireAndScope(t *testing.T) 
 				}
 				firstWire := <-requests
 				owner, ok := bindingOwner(ctx)
-				if !ok {
-					t.Fatal("missing binding owner")
-				}
+				testutil.True(t, ok, "missing binding owner")
 				key := s.RedisPrefix() + bindingKeyPrefix + scopedBindingID(owner, account.ID, "model-a", "call-cache")
 				saved, err := s.RedisClient().Get(ctx, key).Bytes()
-				if err != nil {
-					t.Fatalf("scoped binding not persisted: %v", err)
-				}
+				testutil.Falsef(t, err != nil, "scoped binding not persisted: %v", err)
 				var binding callBinding
-				if err := json.Unmarshal(saved, &binding); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, json.Unmarshal(saved, &binding))
 				if binding.OwnerScope != owner || binding.AccountID != account.ID || binding.Model != "model-a" || binding.ConversationID != "conv-tool-cache" || binding.ToolRounds != 1 {
 					t.Fatal("cache continuation lost persisted owner/account/exact-model scope")
 				}
@@ -235,13 +214,9 @@ func TestToolResultCacheBoundClientRoundtripPreservesWireAndScope(t *testing.T) 
 					t.Fatal("continuation must contain only its typed result, without hint or transcript query")
 				}
 				wantResult := buildMCPToolResult(preparedToolResult{ID: "call-cache", Name: "echo", Content: toolResultCacheText(), IsError: isError})
-				if !proto.Equal(inputs[0].GetToolCallResult(), wantResult) {
-					t.Fatal("cache marker changed the full typed protobuf tool result")
-				}
+				testutil.True(t, proto.Equal(inputs[0].GetToolCallResult(), wantResult), "cache marker changed the full typed protobuf tool result")
 				result := inputs[0].GetToolCallResult()
-				if result.GetToolCallId() != "call-cache" {
-					t.Fatal("continuation changed the tool call ID")
-				}
+				testutil.False(t, result.GetToolCallId() != "call-cache", "continuation changed the tool call ID")
 				if isError {
 					if result.GetCallMcpTool().GetError().GetMessage() != toolResultCacheText() || result.GetCallMcpTool().GetSuccess() != nil {
 						t.Fatal("continuation changed the full error result or its variant")
@@ -256,13 +231,9 @@ func TestToolResultCacheBoundClientRoundtripPreservesWireAndScope(t *testing.T) 
 					t.Fatal("continuation changed conversation, task context, exact model or client tools")
 				}
 				wireJSON, err := protojson.Marshal(secondWire)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				for _, marker := range []string{"cache_control", "cacheControl", "ephemeral", "5m", "1h"} {
-					if strings.Contains(string(wireJSON), marker) {
-						t.Fatal("client-only cache hint leaked into continuation protobuf")
-					}
+					testutil.False(t, strings.Contains(string(wireJSON), marker), "client-only cache hint leaked into continuation protobuf")
 				}
 				if len(events) != 2 || events[0].Type != "model.text-delta" || events[0].Event["delta"] != "synthetic cache answer" || events[1].Event["finishReason"] != "stop" || calls.Load() != 2 {
 					t.Fatal("continuation did not complete with exactly two total upstream calls")

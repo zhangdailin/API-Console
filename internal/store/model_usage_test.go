@@ -5,6 +5,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"orchids-api/internal/testutil"
 )
 
 func usageBound(value float64) *float64 { return &value }
@@ -62,9 +64,7 @@ func TestModelUsageCloneAndNormalizationDoNotAlias(t *testing.T) {
 	before := original.UpstreamUsage
 	original.NormalizeRoute()
 	*original.UpstreamUsage.CreditMultiplierMin = 4
-	if *before.CreditMultiplierMin != 0 {
-		t.Fatal("normalization aliases original metadata")
-	}
+	testutil.False(t, *before.CreditMultiplierMin != 0, "normalization aliases original metadata")
 	if (*Model)(nil).Clone() != nil || (*ModelUsageMetadata)(nil).Clone() != nil || (*ModelUsageMetadata)(nil).Normalize() != nil {
 		t.Fatal("nil cloning/normalization must remain nil")
 	}
@@ -73,36 +73,24 @@ func TestModelUsageCloneAndNormalizationDoNotAlias(t *testing.T) {
 func TestModelUsageJSONPreservesExplicitZeroAndOmitsAbsent(t *testing.T) {
 	row := &Model{UpstreamUsage: &ModelUsageMetadata{CreditMultiplierMin: usageBound(0), CreditMultiplierMax: usageBound(0), AccountCount: 1, Source: "upstream"}}
 	data, err := json.Marshal(row)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(data, &fields))
 	var usage map[string]json.RawMessage
-	if err := json.Unmarshal(fields["upstream_usage"], &usage); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(fields["upstream_usage"], &usage))
 	if string(usage["credit_multiplier_min"]) != "0" || string(usage["credit_multiplier_max"]) != "0" {
 		t.Fatalf("explicit zero lost: %s", data)
 	}
 	if _, exists := usage["request_multiplier_min"]; exists {
 		t.Fatal("unknown request multiplier serialized")
 	}
-	if err := json.Unmarshal(data, row); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(data, row))
 	row.UpstreamUsage = nil
 	data, err = json.Marshal(row)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	// Decode into a fresh map because Unmarshal preserves existing map entries.
 	fields = nil
-	if err := json.Unmarshal(data, &fields); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(data, &fields))
 	if _, exists := fields["upstream_usage"]; exists {
 		t.Fatal("absent usage serialized")
 	}
@@ -115,43 +103,29 @@ func TestModelUsageReconciliationUpdatesAndClearsObservation(t *testing.T) {
 			ctx := t.Context()
 			row := &Model{Channel: "Cline", ModelID: "shared", Name: "Original", Status: ModelStatusMaintenance, Origin: origin,
 				UpstreamUsage: &ModelUsageMetadata{CreditMultiplierMin: usageBound(1), CreditMultiplierMax: usageBound(1), Source: "upstream", AccountCount: 1}}
-			if err := s.CreateModel(ctx, row); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.CreateModel(ctx, row))
 			observed := &Model{ModelID: row.ModelID, Status: ModelStatusAvailable, UpstreamUsage: &ModelUsageMetadata{
 				CreditMultiplierMin: usageBound(0), CreditMultiplierMax: usageBound(2), Source: "upstream", AccountCount: 2,
 			}}
 			result, err := s.ReconcileDiscoveredModels(ctx, "Cline", []*Model{observed}, ModelReconcileOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if result.Updated != 1 {
-				t.Fatalf("usage-only update not reported: %+v", result)
-			}
+			testutil.NoError(t, err)
+			testutil.Falsef(t, result.Updated != 1, "usage-only update not reported: %+v", result)
 			got, err := s.GetModel(ctx, row.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if got.UpstreamUsage == nil || *got.UpstreamUsage.CreditMultiplierMin != 0 || *got.UpstreamUsage.CreditMultiplierMax != 2 || !got.UpstreamUsage.Conflicting {
 				t.Fatalf("usage update lost: %+v", got.UpstreamUsage)
 			}
 			// Admin presentation/status updates retain discovery-owned evidence.
 			got.Status = ModelStatusOffline
-			if err := s.UpdateModel(ctx, got); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.UpdateModel(ctx, got))
 			got, err = s.GetModel(ctx, row.ID)
-			if err != nil || got.UpstreamUsage == nil {
-				t.Fatalf("status edit lost usage: %+v %v", got, err)
-			}
+			testutil.Falsef(t, err != nil || got.UpstreamUsage == nil, "status edit lost usage: %+v %v", got, err)
 			observed.UpstreamUsage = nil
 			if _, err := s.ReconcileDiscoveredModels(ctx, "Cline", []*Model{observed}, ModelReconcileOptions{Prune: true}); err != nil {
 				t.Fatal(err)
 			}
 			got, err = s.GetModel(ctx, row.ID)
-			if err != nil || got.UpstreamUsage != nil {
-				t.Fatalf("latest absent usage retained stale values: %+v %v", got, err)
-			}
+			testutil.Falsef(t, err != nil || got.UpstreamUsage != nil, "latest absent usage retained stale values: %+v %v", got, err)
 		})
 	}
 }

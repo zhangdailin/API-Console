@@ -23,13 +23,9 @@ func TestNativeResponsesFlushFailureAndNonStreamFailureRemainFailures(t *testing
 	failure := errors.New("disconnected while flushing")
 	target := nativeFlushFailureWriter{httptest.NewRecorder(), failure}
 	_, _, result := copyNativeCLIResponseAndCaptureModel(target, strings.NewReader(parityTerminal("response.completed")), "text/event-stream", "grok-4.6")
-	if !errors.Is(result.Err, failure) || result.Finish != "error" {
-		t.Fatalf("flush failure lost: %+v", result)
-	}
+	testutil.Falsef(t, !errors.Is(result.Err, failure) || result.Finish != "error", "flush failure lost: %+v", result)
 	_, _, result = copyNativeCLIResponseAndCaptureModel(httptest.NewRecorder(), strings.NewReader(`{"id":"resp_failed","status":"failed","error":{"message":"upstream failed"}}`), "application/json", "grok-4.6")
-	if result.Err == nil || result.Finish != "error" {
-		t.Fatalf("successful JSON write hid upstream failure: %+v", result)
-	}
+	testutil.Falsef(t, result.Err == nil || result.Finish != "error", "successful JSON write hid upstream failure: %+v", result)
 }
 
 func TestResponsesNativeOutcomeStatusAndEOF(t *testing.T) {

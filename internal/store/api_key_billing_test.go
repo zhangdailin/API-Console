@@ -48,19 +48,13 @@ func TestDeletedKeySettlementIsArchivedAndExistingReceiptRemainsIdempotent(t *te
 	ctx := t.Context()
 	key := createBillingKey(t, s, 1_000_000)
 	event := billingledger.EventID(time.Now(), "already-settled")
-	if err := s.SettleApiKeyBilling(ctx, key.ID, event, 100); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.DeleteApiKey(ctx, key.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.SettleApiKeyBilling(ctx, key.ID, event, 100))
+	testutil.NoError(t, s.DeleteApiKey(ctx, key.ID))
 	if err := s.SettleApiKeyBilling(ctx, key.ID, event, 100); err != nil {
 		t.Fatalf("successful receipt was lost after deletion: %v", err)
 	}
 	l, err := billingledger.New(s, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	newEvent := billingledger.EventID(time.Now(), "unsettled")
 	if err := s.SettleApiKeyBilling(ctx, key.ID, newEvent, 50); !errors.Is(err, billingledger.ErrSettlementKeyMissing) {
 		t.Fatalf("missing key was not typed: %v", err)
@@ -69,9 +63,7 @@ func TestDeletedKeySettlementIsArchivedAndExistingReceiptRemainsIdempotent(t *te
 		t.Fatal("missing key was treated as settled")
 	}
 	l.Replay(ctx)
-	if l.ReadyForKey(key.ID) == nil || l.ReadyForKey(key.ID+1) != nil {
-		t.Fatal("deleted-key debt was not isolated")
-	}
+	testutil.False(t, l.ReadyForKey(key.ID) == nil || l.ReadyForKey(key.ID+1) != nil, "deleted-key debt was not isolated")
 }
 
 func reserve(t *testing.T, s *Store, id int64, eventID string, amount int64, ttl time.Duration) bool {
@@ -344,9 +336,7 @@ func TestBillingRenewalKeepsRequestReservedPastOriginalDeadline(t *testing.T) {
 	if err != nil || got != 0 {
 		t.Fatalf("a second request obtained the active reservation: %d %v", got, err)
 	}
-	if err := s.SettleApiKeyBilling(ctx, key.ID, first, 100); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.SettleApiKeyBilling(ctx, key.ID, first, 100))
 	if ok, err := s.RenewApiKeyBilling(ctx, key.ID, first, original.Add(time.Hour)); err != nil || ok {
 		t.Fatalf("renewal recreated a settled reservation: %v %v", ok, err)
 	}

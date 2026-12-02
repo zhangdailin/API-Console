@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 const quotaTestReset = "2027-01-02T03:04:05Z"
@@ -38,9 +39,7 @@ func quotaTestClient(t *testing.T, response string) *Client {
 
 func quotaAssertNumber(t *testing.T, actual *float64, expected float64) {
 	t.Helper()
-	if actual == nil || *actual != expected {
-		t.Fatalf("measurement = %v, want %v", actual, expected)
-	}
+	testutil.Falsef(t, actual == nil || *actual != expected, "measurement = %v, want %v", actual, expected)
 }
 
 func TestFetchQuotaMinimalOfficialQuery(t *testing.T) {
@@ -62,18 +61,12 @@ func TestFetchQuotaMinimalOfficialQuery(t *testing.T) {
 			t.Error("unexpected quota operation")
 		}
 		for _, field := range []string{"__typename", "UserOutput", "workspaces", "includedUsageInfo", "includedUsageCredits", "usageCreditsUsedSinceLastRefresh", "requestLimitInfo", "isUnlimited", "requestsUsedSinceLastRefresh", "requestLimit", "nextRefreshTime"} {
-			if !strings.Contains(payload.Query, field) {
-				t.Errorf("missing quota field %s", field)
-			}
+			testutil.CheckFalsef(t, !strings.Contains(payload.Query, field), "missing quota field %s", field)
 		}
 		for _, field := range []string{"uid", " name ", "email", "bonus", "Cents", "requestLimitRefreshDuration"} {
-			if strings.Contains(payload.Query, field) {
-				t.Errorf("unexpected identifying or unused field %s", field)
-			}
+			testutil.CheckFalsef(t, strings.Contains(payload.Query, field), "unexpected identifying or unused field %s", field)
 		}
-		if payload.Variables["requestContext"] == nil {
-			t.Error("missing request context")
-		}
+		testutil.CheckFalse(t, payload.Variables["requestContext"] == nil, "missing request context")
 		_, _ = io.WriteString(w, quotaTestResponse("["+quotaTestWorkspace("100", "25")+"]", "null"))
 	}))
 	defer s.Close()
@@ -83,9 +76,7 @@ func TestFetchQuotaMinimalOfficialQuery(t *testing.T) {
 	if err != nil || snapshot.Status != "ok" || snapshot.Source != quotaSource || len(snapshot.Windows) != 1 || calls.Load() != 1 {
 		t.Fatalf("unexpected snapshot: %+v, error: %v", snapshot, err)
 	}
-	if snapshot.AttemptedAt.IsZero() || !snapshot.SyncedAt.Equal(snapshot.AttemptedAt) {
-		t.Fatal("missing observation timestamps")
-	}
+	testutil.False(t, snapshot.AttemptedAt.IsZero() || !snapshot.SyncedAt.Equal(snapshot.AttemptedAt), "missing observation timestamps")
 	if err := snapshot.Validate(); err != nil {
 		t.Fatalf("observation violates store contract: %v", err)
 	}
@@ -96,9 +87,7 @@ func TestFetchQuotaMinimalOfficialQuery(t *testing.T) {
 	quotaAssertNumber(t, window.Limit, 100)
 	quotaAssertNumber(t, window.Used, 25)
 	quotaAssertNumber(t, window.Remaining, 75)
-	if !reflect.DeepEqual(before, *c.account) {
-		t.Fatal("quota observation mutated account state")
-	}
+	testutil.True(t, reflect.DeepEqual(before, *c.account), "quota observation mutated account state")
 }
 
 func TestFetchQuotaWorkspaceZeroExhaustedAndSeparate(t *testing.T) {
@@ -133,13 +122,9 @@ func TestFetchQuotaMissingAndInvalidWorkspacePartial(t *testing.T) {
 			}
 			quotaAssertNumber(t, snapshot.Windows[0].Remaining, 100)
 			if snapshot.Windows[1].Limit == nil || snapshot.Windows[1].Used == nil {
-				if snapshot.Windows[1].Remaining != nil {
-					t.Fatal("unknown measurement became a remaining balance")
-				}
+				testutil.False(t, snapshot.Windows[1].Remaining != nil, "unknown measurement became a remaining balance")
 			}
-			if snapshot.Windows[1].BonusRemaining != nil {
-				t.Fatal("unknown bonus became measured")
-			}
+			testutil.False(t, snapshot.Windows[1].BonusRemaining != nil, "unknown bonus became measured")
 		})
 	}
 }
@@ -268,9 +253,7 @@ func TestFetchQuotaCancellationAndDeadline(t *testing.T) {
 	c := NewFromAccount(testAccount(), testConfig("http://quota.invalid"))
 	c.http = &http.Client{Transport: quotaDeadlineTransport{t: t}}
 	_, err = c.FetchQuota(context.Background())
-	if err != nil {
-		t.Fatalf("deadline transport failed: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "deadline transport failed: %v", err)
 }
 
 type quotaDeadlineTransport struct{ t *testing.T }
@@ -292,9 +275,7 @@ func TestQuotaNumberInvalidIsUnknown(t *testing.T) {
 	}
 	for _, raw := range []string{"0", "-0", "0.0"} {
 		var number quotaNumber
-		if err := json.Unmarshal([]byte(raw), &number); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, json.Unmarshal([]byte(raw), &number))
 		quotaAssertNumber(t, number.value, 0)
 	}
 }

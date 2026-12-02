@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"orchids-api/internal/testutil"
 )
 
 func TestHTTPPhasesWithoutCaptureAndReusedConnection(t *testing.T) {
@@ -19,24 +21,18 @@ func TestHTTPPhasesWithoutCaptureAndReusedConnection(t *testing.T) {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
 		req = TraceHTTPPhases(req)
 		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 		FinishHTTPPhases(req)
 		FinishHTTPPhases(req)
-		if samples != 1 {
-			t.Fatalf("header snapshot counted %d times", samples)
-		}
+		testutil.Falsef(t, samples != 1, "header snapshot counted %d times", samples)
 		if _, ok := phases["response_headers_ms"]; !ok {
 			t.Fatal("missing header measurement")
 		}
 		if _, ok := phases["tls_ms"]; ok {
 			t.Fatal("fabricated TLS stage")
 		}
-		if i == 1 && phases["reused_connections"] != 1 {
-			t.Fatal("connection reuse lost")
-		}
+		testutil.False(t, i == 1 && phases["reused_connections"] != 1, "connection reuse lost")
 	}
 }

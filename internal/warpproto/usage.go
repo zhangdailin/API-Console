@@ -1,4 +1,4 @@
-package main
+package warpproto
 
 import (
 	"errors"
@@ -8,31 +8,33 @@ import (
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 )
 
-var errProbeUsage = errors.New("invalid probe usage measurement")
+// ErrInvalid means an upstream measurement cannot be represented safely.
+var ErrInvalid = errors.New("invalid warp usage measurement")
 
-// probeUsage contains request-only observed aggregates. A nil field is unknown,
+// Measurement contains request-only observed aggregates. A nil field is unknown,
 // not zero; even an explicitly reported zero sets Measured. Aggregates sum only
 // present components, so they are not a claim that upstream reporting is complete.
 // No model/category identifiers, response text, or raw protobuf data are retained.
-type probeUsage struct {
-	Measured         bool     `json:"measured"`
-	Source           string   `json:"source,omitempty"`
-	InputTokens      *uint64  `json:"input_tokens,omitempty"`
-	OutputTokens     *uint64  `json:"output_tokens,omitempty"`
-	CacheReadTokens  *uint64  `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens *uint64  `json:"cache_write_tokens,omitempty"`
-	InferenceCents   *float64 `json:"inference_cents,omitempty"`
-	InferenceCredits *float64 `json:"inference_credits,omitempty"`
-	PlatformCents    *float64 `json:"platform_cents,omitempty"`
-	PlatformCredits  *float64 `json:"platform_credits,omitempty"`
+type Measurement struct {
+	Measured               bool     `json:"measured"`
+	IncompleteContributors bool     `json:"-"`
+	Source                 string   `json:"source,omitempty"`
+	InputTokens            *uint64  `json:"input_tokens,omitempty"`
+	OutputTokens           *uint64  `json:"output_tokens,omitempty"`
+	CacheReadTokens        *uint64  `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens       *uint64  `json:"cache_write_tokens,omitempty"`
+	InferenceCents         *float64 `json:"inference_cents,omitempty"`
+	InferenceCredits       *float64 `json:"inference_credits,omitempty"`
+	PlatformCents          *float64 `json:"platform_cents,omitempty"`
+	PlatformCredits        *float64 `json:"platform_credits,omitempty"`
 }
 
-// extractProbeUsage prefers request_charges wholesale, including when that
+// Parse prefers request_charges wholesale, including when that
 // message is empty. Legacy request_cost and token_usage are considered only if
 // request_charges is absent, never added to the newer representation. Conversation
 // usage is deliberately never consulted: it can include earlier requests.
-func extractProbeUsage(finish *warpapi.ResponseEvent_StreamFinished) (probeUsage, error) {
-	var usage probeUsage
+func Parse(finish *warpapi.ResponseEvent_StreamFinished) (Measurement, error) {
+	var usage Measurement
 	if finish == nil {
 		return usage, nil
 	}
@@ -80,16 +82,17 @@ func extractProbeUsage(finish *warpapi.ResponseEvent_StreamFinished) (probeUsage
 		categories := finish.GetRequestCharges().GetUsageByCategory()
 		// Stable traversal avoids nondeterministic floating-point sum order. Map
 		// keys are used only for lookup and are never copied into output/errors.
-		for _, category := range probeUsageKeys(categories) {
+		for _, category := range usageKeys(categories) {
 			charged := categories[category]
 			addCost(&usage.PlatformCents, charged.HasPlatformUsageInCents(), charged.GetPlatformUsageInCents())
 			addCost(&usage.PlatformCredits, charged.HasPlatformUsageInCredits(), charged.GetPlatformUsageInCredits())
-			for _, models := range []map[string]*warpapi.InferenceUsage{
-				charged.GetDirectApiInferenceUsage(), charged.GetByokInferenceUsage(), charged.GetCustomEndpointInferenceUsage(),
-			} {
-				for _, model := range probeUsageKeys(models) {
+			for _, models := range chargedInferenceUsageMaps(charged) {
+				for _, model := range usageKeys(models) {
 					inference := models[model]
 					count := inference.GetTokenCount()
+					if count == nil || !count.HasInput() || !count.HasOutput() || !count.HasInputCacheRead() || !count.HasInputCacheWrite() {
+						usage.IncompleteContributors = true
+					}
 					addTokens(&usage.InputTokens, count.HasInput(), count.GetInput())
 					addTokens(&usage.OutputTokens, count.HasOutput(), count.GetOutput())
 					addTokens(&usage.CacheReadTokens, count.HasInputCacheRead(), count.GetInputCacheRead())
@@ -105,6 +108,8 @@ func extractProbeUsage(finish *warpapi.ResponseEvent_StreamFinished) (probeUsage
 					addCost(&usage.InferenceCredits, cost.HasInputCacheWriteCostInCredits(), cost.GetInputCacheWriteCostInCredits())
 					addCost(&usage.InferenceCents, inference.HasWebSearchCostInCents(), inference.GetWebSearchCostInCents())
 					addCost(&usage.InferenceCredits, inference.HasWebSearchCostInCredits(), inference.GetWebSearchCostInCredits())
+					addCost(&usage.InferenceCents, inference.HasWebFetchCostInCents(), inference.GetWebFetchCostInCents())
+					addCost(&usage.InferenceCredits, inference.HasWebFetchCostInCredits(), inference.GetWebFetchCostInCredits())
 				}
 			}
 		}
@@ -121,8 +126,34 @@ func extractProbeUsage(finish *warpapi.ResponseEvent_StreamFinished) (probeUsage
 			addCost(&usage.InferenceCents, tokens.HasCostInCents(), tokens.GetCostInCents())
 		}
 	}
+	// Shared protocol and billing counters use signed machine integers. Reject
+	// unrepresentable values before content is emitted, never fall back to an
+	// estimate for an overflowing provider measurement.
+	max := uint64(^uint(0) >> 1)
+	for _, value := range []*uint64{usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens} {
+		if value != nil && *value > max {
+			valid = false
+		}
+	}
+	var knownInput uint64
+	for _, value := range []*uint64{usage.InputTokens, usage.CacheReadTokens, usage.CacheWriteTokens} {
+		if value == nil {
+			continue
+		}
+		if usage.Source != "request_charges" && value != usage.InputTokens {
+			continue
+		}
+		if *value > max-knownInput {
+			valid = false
+			break
+		}
+		knownInput += *value
+	}
+	if usage.OutputTokens != nil && *usage.OutputTokens > max-knownInput {
+		valid = false
+	}
 	if !valid {
-		return probeUsage{}, errProbeUsage
+		return Measurement{}, ErrInvalid
 	}
 	if !usage.Measured {
 		usage.Source = ""
@@ -130,7 +161,38 @@ func extractProbeUsage(finish *warpapi.ResponseEvent_StreamFinished) (probeUsage
 	return usage, nil
 }
 
-func probeUsageKeys[T any](values map[string]T) []string {
+// HasExternalTools reports positive request-scoped evidence of web-tool
+// execution, including zero-cost execution reported by a positive count. Absent
+// fields and explicitly reported zeros are not evidence of execution. It ignores
+// conversation totals and does not validate numeric measurements; Parse
+// must still be called to reject invalid costs before completing the response.
+func HasExternalTools(finish *warpapi.ResponseEvent_StreamFinished) bool {
+	for _, charged := range finish.GetRequestCharges().GetUsageByCategory() {
+		for _, models := range chargedInferenceUsageMaps(charged) {
+			for _, inference := range models {
+				if inference.GetWebSearchCount() > 0 || inference.GetWebFetchPageCount() > 0 ||
+					inference.GetWebSearchCostInCents() > 0 || inference.GetWebSearchCostInCredits() > 0 ||
+					inference.GetWebFetchCostInCents() > 0 || inference.GetWebFetchCostInCredits() > 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Each map represents a separate billing route. Read each once; legacy request
+// usage and conversation charges are not additional copies of these measurements.
+func chargedInferenceUsageMaps(charged *warpapi.ChargedUsage) [4]map[string]*warpapi.InferenceUsage {
+	return [4]map[string]*warpapi.InferenceUsage{
+		charged.GetDirectApiInferenceUsage(),
+		charged.GetByokInferenceUsage(),
+		charged.GetCustomEndpointInferenceUsage(),
+		charged.GetClaudeLinkedBillingInferenceUsage(),
+	}
+}
+
+func usageKeys[T any](values map[string]T) []string {
 	keys := make([]string, 0, len(values))
 	for key := range values {
 		keys = append(keys, key)

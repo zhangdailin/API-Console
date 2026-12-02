@@ -13,6 +13,7 @@ import (
 	"orchids-api/internal/channel"
 	"orchids-api/internal/config"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestProviderRoutesBothBasesAndRetiredUnifiedRoutes(t *testing.T) {
@@ -39,8 +40,7 @@ func TestProviderRoutesBothBasesAndRetiredUnifiedRoutes(t *testing.T) {
 					if key != "" {
 						r.Header.Set("Authorization", "Bearer "+key)
 					}
-					w := httptest.NewRecorder()
-					mux.ServeHTTP(w, r)
+					w := testutil.RecordResponse(r, mux.ServeHTTP)
 					return w
 				}
 				endpoints := []string{"/models", "/models/shared-model", "/chat/completions"}
@@ -90,8 +90,7 @@ func TestProviderRoutesBothBasesAndRetiredUnifiedRoutes(t *testing.T) {
 				for _, method := range []string{http.MethodGet, http.MethodPost} {
 					r := httptest.NewRequest(method, prefix+suffix, strings.NewReader(`{"model":"shared-model"}`))
 					r.Header.Set("Authorization", "Bearer "+key)
-					w := httptest.NewRecorder()
-					mux.ServeHTTP(w, r)
+					w := testutil.RecordResponse(r, mux.ServeHTTP)
 					if w.Code != 404 || !strings.Contains(w.Body.String(), "404 page not found") {
 						t.Fatalf("retired route %s %s = %d %s", method, prefix+suffix, w.Code, w.Body.String())
 					}
@@ -116,8 +115,7 @@ func TestChatOnlyChannelServesOnlyChatCompletions(t *testing.T) {
 			call := func(method, endpoint string) *httptest.ResponseRecorder {
 				r := httptest.NewRequest(method, base+endpoint, strings.NewReader("{}"))
 				r.Header.Set("Authorization", "Bearer "+managedKey)
-				w := httptest.NewRecorder()
-				mux.ServeHTTP(w, r)
+				w := testutil.RecordResponse(r, mux.ServeHTTP)
 				return w
 			}
 			for _, endpoint := range []string{"/messages", "/messages/count_tokens", "/responses", "/responses/", "/responses/compact"} {

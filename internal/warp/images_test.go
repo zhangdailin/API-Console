@@ -21,6 +21,7 @@ import (
 
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 )
 
@@ -35,17 +36,11 @@ func TestWarpImagesEnterOfficialInputContextInTranscriptOrder(t *testing.T) {
 	  {"role":"user","content":[{"type":"text","text":"Current question"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,` + jpegData + `"}}]}
 	]}`
 	req, prepared, err := warpTestImageRequest(raw)
-	if err != nil {
-		t.Fatalf("valid image request rejected: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "valid image request rejected: %v", err)
 	body, err := buildRequest(req.Model, prepared)
-	if err != nil {
-		t.Fatalf("cannot encode image request: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "cannot encode image request: %v", err)
 	var decoded warpapi.Request
-	if err := proto.Unmarshal(body, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, proto.Unmarshal(body, &decoded))
 	images := decoded.GetInput().GetContext().GetImages()
 	if len(images) != 2 {
 		t.Fatalf("Warp received %d images, want 2", len(images))
@@ -63,15 +58,9 @@ func TestWarpImagesEnterOfficialInputContextInTranscriptOrder(t *testing.T) {
 	earlier := strings.Index(query, "User: Earlier question")
 	answer := strings.Index(query, "Assistant: Earlier answer")
 	current := strings.Index(query, "User: Current question")
-	if earlier < 0 || answer <= earlier || current <= answer {
-		t.Fatalf("original transcript not preserved in order: %q", query)
-	}
-	if strings.Contains(query, pngData) || strings.Contains(query, jpegData) {
-		t.Error("image bytes were copied into the text query")
-	}
-	if decoded.GetSettings().GetSupportsReadImageFiles() {
-		t.Error("attachments unexpectedly enabled the file-reading tool")
-	}
+	testutil.Falsef(t, earlier < 0 || answer <= earlier || current <= answer, "original transcript not preserved in order: %q", query)
+	testutil.CheckFalse(t, strings.Contains(query, pngData) || strings.Contains(query, jpegData), "image bytes were copied into the text query")
+	testutil.CheckFalse(t, decoded.GetSettings().GetSupportsReadImageFiles(), "attachments unexpectedly enabled the file-reading tool")
 }
 
 func TestWarpImageOnlyReachesGeneration(t *testing.T) {
@@ -79,9 +68,7 @@ func TestWarpImageOnlyReachesGeneration(t *testing.T) {
 	req, _, err := warpTestImageRequest(`{"model":"model-a","messages":[{"role":"user","content":[
 	  {"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + pngData + `"}}
 	]}]}`)
-	if err != nil {
-		t.Fatalf("image-only request rejected: %v", err)
-	}
+	testutil.Falsef(t, err != nil, "image-only request rejected: %v", err)
 	stream := testSSE(t, testMessages(testOutput("m", "image seen"))) + testSSE(t, testDone())
 	var calls atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -173,13 +160,9 @@ func TestWarpImagesOnBoundToolTurnAndExplicitResume(t *testing.T) {
 	defer server.Close()
 	s := catalogRotationStore(t)
 	account := testAccount()
-	if err := s.CreateAccount(ctx, account); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CreateAccount(ctx, account))
 	client := newClientWithStore(account, testConfig(server.URL), s)
-	if !client.bindings.saveScoped(ctx, account.ID, req.Model, "call-recovery", binding) {
-		t.Fatal("could not seed the owned tool binding")
-	}
+	testutil.True(t, client.bindings.saveScoped(ctx, account.ID, req.Model, "call-recovery", binding), "could not seed the owned tool binding")
 	err := client.SendRequestWithPayload(ctx, req, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "X-Warp-Resume: true") || calls.Load() != 1 {
 		t.Fatalf("expected replay-safe failed generation with an explicit resume option: %v", err)
@@ -205,9 +188,7 @@ func TestWarpImagesOnBoundToolTurnAndExplicitResume(t *testing.T) {
 	for _, message := range tasks[0].GetMessages() {
 		restored = restored || proto.Equal(message, accepted)
 	}
-	if !restored {
-		t.Fatal("explicit resume lost the provider-side image on the restored task")
-	}
+	testutil.True(t, restored, "explicit resume lost the provider-side image on the restored task")
 }
 
 func TestWarpImageInputsFailLocally(t *testing.T) {
@@ -225,9 +206,7 @@ func TestWarpImageInputsFailLocally(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := warpTestImageRequest(`{"model":"model-a","messages":` + tc.messages + `}`)
 			var appErr *apperrors.AppError
-			if !errors.As(err, &appErr) || appErr.HTTPStatus != http.StatusBadRequest {
-				t.Fatalf("expected local HTTP 400, got %v", err)
-			}
+			testutil.Falsef(t, !errors.As(err, &appErr) || appErr.HTTPStatus != http.StatusBadRequest, "expected local HTTP 400, got %v", err)
 			if strings.Contains(err.Error(), fixtureSecret) || strings.Contains(err.Error(), pngData) {
 				t.Error("validation error exposed client image content")
 			}
@@ -238,9 +217,7 @@ func TestWarpImageInputsFailLocally(t *testing.T) {
 func TestWarpImageBudgetIncludesReplayedUserTurns(t *testing.T) {
 	var img bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.NoCompression}
-	if err := encoder.Encode(&img, image.NewRGBA(image.Rect(0, 0, 320, 240))); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, encoder.Encode(&img, image.NewRGBA(image.Rect(0, 0, 320, 240))))
 	pngData := base64.StdEncoding.EncodeToString(img.Bytes())
 	tinyPNG := warpTestImage(t, "image/png")
 	turnWith := func(data string, n int) string {
@@ -301,8 +278,6 @@ func warpTestImage(t *testing.T, mime string) string {
 	default:
 		t.Fatalf("unknown fixture media type: %s", mime)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return base64.StdEncoding.EncodeToString(out.Bytes())
 }

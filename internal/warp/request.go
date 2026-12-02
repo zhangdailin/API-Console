@@ -385,7 +385,7 @@ func toolResultText(content any) (string, bool) {
 		parts := make([]string, 0, len(typed))
 		for _, item := range typed {
 			block, ok := item.(map[string]any)
-			if !ok || !toolKeys(block, "type", "text") || block["type"] != "text" {
+			if !ok || !onlyKeys(block, "type", "text") || block["type"] != "text" {
 				return "", false
 			}
 			text, ok := block["text"].(string)
@@ -409,7 +409,7 @@ func parseToolChoice(raw any) (choice string, disableParallel bool, ok bool) {
 	case string:
 		choice = value
 	case map[string]any:
-		if value == nil || !toolKeys(value, "type", "disable_parallel_tool_use") {
+		if value == nil || !onlyKeys(value, "type", "disable_parallel_tool_use") {
 			return "", false, false
 		}
 		choice, ok = value["type"].(string)
@@ -426,22 +426,6 @@ func parseToolChoice(raw any) (choice string, disableParallel bool, ok bool) {
 		return "", false, false
 	}
 	return choice, disableParallel, choice == "auto" || choice == "none"
-}
-
-func toolKeys(object map[string]any, allowed ...string) bool {
-	for key := range object {
-		found := false
-		for _, candidate := range allowed {
-			if key == candidate {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
 }
 
 func validToolName(name string) bool {
@@ -467,12 +451,12 @@ func convertToolsWithError(raw []any) ([]mcpTool, error) {
 		}
 		fn, schemaKey, fnPath := entry, "input_schema", path
 		if _, nested := entry["function"]; nested {
-			if !toolKeys(entry, "type", "function") || entry["type"] != "function" {
+			if !onlyKeys(entry, "type", "function") || entry["type"] != "function" {
 				return nil, requestFieldError("invalid_tool", path)
 			}
 			fnPath += ".function"
 			fn, ok = entry["function"].(map[string]any)
-			if !ok || fn == nil || !toolKeys(fn, "name", "description", "parameters", "strict") {
+			if !ok || fn == nil || !onlyKeys(fn, "name", "description", "parameters", "strict") {
 				return nil, requestFieldError("invalid_tool", fnPath)
 			}
 			// Warp cannot promise strict output validation. Explicit false is
@@ -485,7 +469,7 @@ func convertToolsWithError(raw []any) ([]mcpTool, error) {
 			}
 			schemaKey = "parameters"
 		} else {
-			if !toolKeys(entry, "name", "description", "input_schema", "eager_input_streaming") {
+			if !onlyKeys(entry, "name", "description", "input_schema", "eager_input_streaming") {
 				return nil, requestFieldError("invalid_tool", path)
 			}
 			if eager, exists := entry["eager_input_streaming"]; exists {

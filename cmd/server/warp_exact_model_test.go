@@ -13,6 +13,7 @@ import (
 
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/testutil"
 )
 
 func TestWarpExactModelRouteDoesNotResolveEffortAliases(t *testing.T) {
@@ -53,9 +54,7 @@ func TestWarpExactModelRouteDoesNotResolveEffortAliases(t *testing.T) {
 			stub := newWarpRouteStub(t, http.StatusOK)
 			e, s, _ := newWarpRouteE2E(t, stub, 1)
 			spec, ok := provider.Lookup("warp")
-			if !ok || !spec.ExactModelID {
-				t.Fatal("Warp must require exact model identifiers")
-			}
+			testutil.False(t, !ok || !spec.ExactModelID, "Warp must require exact model identifiers")
 
 			accounts, err := s.ListAccounts(t.Context())
 			if err != nil || len(accounts) != 1 {
@@ -63,9 +62,7 @@ func TestWarpExactModelRouteDoesNotResolveEffortAliases(t *testing.T) {
 			}
 			accounts[0].WarpModelIDs = []string{exactModel}
 			accounts[0].WarpModelsSyncedAt = time.Now()
-			if err := s.UpdateAccount(t.Context(), accounts[0]); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.UpdateAccount(t.Context(), accounts[0]))
 			if _, err := s.ReconcileDiscoveredModels(t.Context(), "warp", []*store.Model{{
 				Channel: "warp", ModelID: exactModel, Name: exactModel, UpstreamModel: exactModel,
 				Provider: "warp", Status: store.ModelStatusAvailable, Verified: true,
@@ -82,9 +79,7 @@ func TestWarpExactModelRouteDoesNotResolveEffortAliases(t *testing.T) {
 				t.Fatalf("load managed key: count=%d err=%v", len(keys), err)
 			}
 			keys[0].AllowedModels = tc.allowedModels
-			if err := s.UpdateApiKey(t.Context(), keys[0]); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.UpdateApiKey(t.Context(), keys[0]))
 
 			var generations int64
 			for _, prefix := range []string{"/warp", "/warp/v1"} {
@@ -92,9 +87,7 @@ func TestWarpExactModelRouteDoesNotResolveEffortAliases(t *testing.T) {
 					t.Run(fmt.Sprintf("%s/stream=%t", prefix, streaming), func(t *testing.T) {
 						body, err := json.Marshal(map[string]any{"model": tc.model, "stream": streaming,
 							"messages": []map[string]string{{"role": "user", "content": warpRouteQuery}}})
-						if err != nil {
-							t.Fatal(err)
-						}
+						testutil.NoError(t, err)
 						resp := e.do(t, http.MethodPost, prefix+"/chat/completions", string(body), false)
 						out := e.readBody(t, resp)
 						if resp.StatusCode != tc.status {
@@ -108,9 +101,7 @@ func TestWarpExactModelRouteDoesNotResolveEffortAliases(t *testing.T) {
 							select {
 							case raw := <-stub.requests:
 								var request warpapi.Request
-								if err := proto.Unmarshal(raw, &request); err != nil {
-									t.Fatal(err)
-								}
+								testutil.NoError(t, proto.Unmarshal(raw, &request))
 								if got := request.GetSettings().GetModelConfig().GetBase(); got != exactModel {
 									t.Fatalf("paid request model = %q, want %q", got, exactModel)
 								}
@@ -165,9 +156,7 @@ func TestWarpRoutesAcceptUpstreamModelFallback(t *testing.T) {
 								body["messages"] = []map[string]string{{"role": "user", "content": warpRouteQuery}}
 							}
 							raw, err := json.Marshal(body)
-							if err != nil {
-								t.Fatal(err)
-							}
+							testutil.NoError(t, err)
 							resp := e.do(t, http.MethodPost, prefix+"/"+protocol, string(raw), false)
 							out := e.readBody(t, resp)
 							if resp.StatusCode != http.StatusOK || !strings.Contains(out, warpRouteAnswer) || !strings.Contains(out, `"model":"`+warpRouteModel+`"`) || strings.Contains(out, `"type":"error"`) {
