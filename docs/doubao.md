@@ -91,6 +91,13 @@ with a 16 MiB per-file and per-request attachment limit and up to four
 attachments per request. Gateway file deletion removes the staged copy;
 it does not delete attachments already sent to Doubao.
 
+The latest user text can include up to three links for the gateway to read.
+Older and assistant links stay as text. The gateway includes up to 12 KiB of
+text per link, with a total of 32 KiB and eight seconds for all link fetches.
+The final text sent to Doubao is capped at 128 KiB, including history and tool
+instructions. If the request is already over that gateway limit before any
+pages are added, shorten the history or use a file attachment.
+
 In the account console, Doubao supports QR sign-in or importing a browser Cookie
 that the administrator already owns. Imports verify the session and reject
 duplicate users before saving; refresh an existing account by QR sign-in.
@@ -100,8 +107,11 @@ the existing interactive verification flow for provider challenges.
 An explicit conversation ID binds to the selected account for 24 hours after
 the latest turn; a request to that ID does not silently switch accounts.
 Anonymous chat can retry once under the existing account policy before any
-output. The upstream conversation itself is still cached in-process. A clear
-daily video quota rejection affects only video, until the next Shanghai
+output. Doubao error `710020202` is returned as a request error without a retry
+or an account cooldown. Doubao accounts default to two in-flight requests
+unless an explicit account limit is set. The upstream conversation itself is
+still cached in-process. A clear daily video quota rejection affects only
+video, until the next Shanghai
 midnight. A video request can try one other account on that rejection, but
 an accepted task is polled on the original account and never re-submitted.
 

@@ -7,19 +7,18 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"orchids-api/internal/httpclient"
 )
 
 const (
-	// urlTextMaxBytes bounds what the gateway reads from a caller-supplied URL.
-	// A page larger than this is truncated rather than refused: the answer is
-	// still useful and the alternative is a silent failure.
-	urlTextMaxBytes = 512 << 10
-	// urlTextMaxBytesBinary rejects content that is clearly not text before the
-	// whole payload is pulled into the prompt.
+	urlTextMaxBytes       = 12 << 10
 	urlTextMaxBytesBinary = 4 << 10
+	maxExpandedURLBytes   = 32 << 10
+	maxPromptURLs         = 3
+	urlExpansionTimeout   = 8 * time.Second
 )
 
 // fetchURLText downloads a caller-supplied URL and returns it as prompt text.
@@ -32,35 +31,40 @@ const (
 // The request is an SSRF sink, so it goes through the shared outbound guard:
 // public addresses only, no credentials in the URL, bounded redirects, and the
 // dial pinned to the validated address.
-func (c *Client) fetchURLText(ctx context.Context, rawURL string) (string, error) {
+func (c *Client) fetchURLText(ctx context.Context, rawURL string) (string, bool, error) {
 	proxy := httpclient.ProxyFuncFromConfig(c.cfg)
 	target, err := httpclient.CheckRemoteFetchTarget(ctx, rawURL, proxy != nil)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	client := httpclient.NewRemoteFetchClient(30_000_000_000, proxy)
+	client := httpclient.NewRemoteFetchClient(urlExpansionTimeout, proxy)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	req.Header.Set("User-Agent", c.userAgent())
 	req.Header.Set("Accept", "text/*,application/json,application/xml;q=0.9,*/*;q=0.5")
 	response, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode >= 400 {
-		return "", fmt.Errorf("url fetch failed: status=%d", response.StatusCode)
+		return "", false, fmt.Errorf("url fetch failed: status=%d", response.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, urlTextMaxBytes))
+	body, err := io.ReadAll(io.LimitReader(response.Body, urlTextMaxBytes+1))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if !isTextPayload(body, response.Header.Get("Content-Type")) {
-		return "", fmt.Errorf("url content is not text (%s)", first(response.Header.Get("Content-Type"), "unknown type"))
+		return "", false, fmt.Errorf("url content is not text (%s)", first(response.Header.Get("Content-Type"), "unknown type"))
 	}
-	return normalizeFetchedText(body), nil
+	truncated := len(body) > urlTextMaxBytes
+	if truncated {
+		body = []byte(utf8Prefix(string(body), urlTextMaxBytes))
+	}
+	text := strings.ToValidUTF8(normalizeFetchedText(body), "\uFFFD")
+	return utf8Prefix(text, urlTextMaxBytes), truncated || len(text) > urlTextMaxBytes, nil
 }
 
 // isTextPayload decides from the declared type and, when the type is absent or
@@ -76,11 +80,8 @@ func isTextPayload(body []byte, contentType string) bool {
 			return false
 		}
 	}
-	sample := body
-	if len(sample) > urlTextMaxBytesBinary {
-		sample = sample[:urlTextMaxBytesBinary]
-	}
-	return utf8.Valid(sample) && !strings.ContainsRune(string(sample), 0)
+	sample := utf8Prefix(string(body), urlTextMaxBytesBinary)
+	return utf8.ValidString(sample) && !strings.ContainsRune(sample, 0)
 }
 
 // normalizeFetchedText trims a byte-order mark and normalizes line endings so the
@@ -92,38 +93,61 @@ func normalizeFetchedText(body []byte) string {
 	return strings.TrimSpace(text)
 }
 
-// expandPromptURLs appends the text behind each link in the prompt.
-//
-// Doubao reads a URL written in the prompt through its own browsing path, and
-// that path is the model's choice: it can answer from the link title. Fetching
-// the content here makes a file or page URL reliable, and the original URL stays
-// in the prompt so the model can still cite it.
-//
-// A URL that cannot be fetched is skipped rather than failing the turn: a bad
-// link should degrade to the model's own browsing, not to a hard error.
-func (c *Client) expandPromptURLs(ctx context.Context, promptText string) (string, error) {
-	urls := promptURLs(promptText, maxPromptURLs)
+// expandPromptURLs reads links from the current user turn only. Failed fetches
+// leave the original link in the prompt for the provider to handle.
+func expandPromptURLs(ctx context.Context, userText string, available int, fetch func(context.Context, string) (string, bool, error)) (string, error) {
+	const suffix = "\n[Page content truncated.]\n"
+	urls := promptURLs(userText, maxPromptURLs)
 	if len(urls) == 0 {
-		return promptText, nil
+		return "", ctx.Err()
 	}
-	var out strings.Builder
-	out.WriteString(promptText)
+	fetchCtx, cancel := context.WithTimeout(ctx, urlExpansionTimeout)
+	defer cancel()
+	budget := min(available, maxExpandedURLBytes)
+	var extra strings.Builder
 	for _, rawURL := range urls {
-		text, err := c.fetchURLText(ctx, rawURL)
+		head := "\n\n[content of " + rawURL + "]\n"
+		remaining := budget - extra.Len()
+		if remaining <= len(suffix) {
+			break
+		}
+		room := remaining - len(head)
+		if room <= len(suffix) {
+			continue
+		}
+		body, partial, err := fetch(fetchCtx, rawURL)
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if fetchCtx.Err() != nil {
+			break
+		}
 		if err != nil {
 			continue
 		}
-		if text == "" {
+		if body == "" {
 			continue
 		}
-		fmt.Fprintf(&out, "\n\n[content of %s]\n%s\n", rawURL, text)
+		if partial || len(body)+1 > room {
+			body = utf8Prefix(body, room-len(suffix)) + suffix
+		} else {
+			body += "\n"
+		}
+		extra.WriteString(head)
+		extra.WriteString(body)
 	}
-	return out.String(), nil
+	return extra.String(), nil
 }
 
-// maxPromptURLs bounds how many links one turn expands. A prompt listing dozens
-// of links would otherwise turn into dozens of outbound requests.
-const maxPromptURLs = 3
+func utf8Prefix(text string, n int) string {
+	if n >= len(text) {
+		return text
+	}
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return text[:n]
+}
 
 // promptURLs extracts distinct http(s) links in the order they appear.
 func promptURLs(text string, limit int) []string {

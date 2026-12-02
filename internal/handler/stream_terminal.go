@@ -289,7 +289,7 @@ func (h *streamHandler) writeStreamError(category, message string) {
 	}
 }
 
-func (h *streamHandler) InjectNoAvailableAccountError(lastErr string, selectErr error) {
+func (h *streamHandler) InjectNoAvailableAccountError(lastErr string, selectErr error, retryAfter time.Duration) {
 	// One rule for "no account could take this request", shared with the initial
 	// selection in Handler.HandleMessages: the two entrances used to answer the
 	// same condition differently, which is how a cooling pool reached one caller
@@ -309,5 +309,8 @@ func (h *streamHandler) InjectNoAvailableAccountError(lastErr string, selectErr 
 	if selectErr != nil || strings.TrimSpace(lastErr) != "" {
 		slog.Warn("Reporting that no account could serve the request", "select_error", selectErr, "last_error", lastErr)
 	}
-	h.reportRequestFailure("Injecting no available account error to client", out.Category, out.Message, 0)
+	if out.Message != apperrors.PoolUpstreamRateLimitedMessage {
+		retryAfter = 0
+	}
+	h.reportRequestFailure("Injecting no available account error to client", out.Category, out.Message, retryAfter)
 }

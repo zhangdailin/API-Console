@@ -75,7 +75,7 @@ func TestClassifyPoolExhaustion_SelectorReasonsPickTheAnswer(t *testing.T) {
 			lastErr:      `upstream API error: status=429, body={"code":"rate-limited"}`,
 			wantCategory: "rate_limit",
 			wantStatus:   http.StatusTooManyRequests,
-			wantMessage:  "currently rate-limited",
+			wantMessage:  "no alternate account was available",
 		},
 		{
 			name:         "an exhausted allowance in the upstream error wins over a busy pool",
@@ -114,6 +114,7 @@ func TestPoolExhaustionMessagesNeverNamePoolInternals(t *testing.T) {
 		PoolAllowanceMessage,
 		PoolModelCooldownMessage,
 		PoolRateLimitedMessage,
+		PoolUpstreamRateLimitedMessage,
 		PoolBusyMessage,
 		PoolModelUnavailableMessage,
 		PoolNoAccountsMessage,

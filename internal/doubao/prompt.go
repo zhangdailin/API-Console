@@ -1,14 +1,41 @@
 package doubao
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
 
+	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
 	"orchids-api/internal/upstream"
 )
+
+const maxChatPromptBytes = 128 << 10
+
+func chatPrompt(ctx context.Context, req upstream.UpstreamRequest, toolMode bool, fetch func(context.Context, string) (string, bool, error)) (string, error) {
+	text := renderPrompt(req)
+	var instruction string
+	if toolMode {
+		instruction = toolInstruction(req.Tools, req.ToolChoice)
+	} else {
+		instruction = formatInstruction(req)
+	}
+	room := maxChatPromptBytes - len(text) - len(instruction)
+	if room < 0 {
+		return "", apperrors.NewLocalRequestError("doubao_prompt_size")
+	}
+	var extra string
+	if i := len(req.Messages) - 1; i >= 0 && strings.EqualFold(strings.TrimSpace(req.Messages[i].Role), "user") && room > 0 {
+		var err error
+		extra, err = expandPromptURLs(ctx, req.Messages[i].ExtractText(), room, fetch)
+		if err != nil {
+			return "", err
+		}
+	}
+	return text + extra + instruction, nil
+}
 
 // The web client sends one text turn, so the whole Chat Completions request is
 // flattened into it: the conversation, the declared functions and the output

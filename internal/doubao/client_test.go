@@ -15,9 +15,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"orchids-api/internal/config"
 	"orchids-api/internal/debug"
+	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/httpclient"
 	"orchids-api/internal/prompt"
 	"orchids-api/internal/store"
@@ -499,6 +501,46 @@ func TestPromptURLsIgnoreNonHTTPSchemes(t *testing.T) {
 	if len(got) != 1 || got[0] != "https://ok.example/a" {
 		t.Fatalf("got %v", got)
 	}
+}
+
+func TestChatPromptExpandsOnlyCurrentUserLinksWithinBudget(t *testing.T) {
+	const old = "https://old.example/page"
+	const current = "https://new.example/a https://new.example/b https://new.example/c"
+	req := upstream.UpstreamRequest{}
+	testutil.NoError(t, json.Unmarshal([]byte(`[{"role":"user","content":"https://previous.example/"},{"role":"assistant","content":"`+old+`"},{"role":"user","content":[{"type":"text","text":"`+current+`"}]}]`), &req.Messages))
+	var fetched []string
+	fetch := func(_ context.Context, link string) (string, bool, error) {
+		fetched = append(fetched, link)
+		return strings.Repeat("豆", urlTextMaxBytes/3), true, nil
+	}
+	out, err := chatPrompt(t.Context(), req, false, fetch)
+	testutil.NoError(t, err)
+	testutil.Equal(t, strings.Join(fetched, " "), current)
+	testutil.MustContainAll(t, out, old, "[Page content truncated.]")
+	testutil.CheckNotContain(t, out, "[content of "+old+"]")
+	baseLen := len(renderPrompt(req))
+	if n := len(out) - baseLen; n > maxExpandedURLBytes || n < maxExpandedURLBytes-3 || !utf8.ValidString(out) {
+		t.Fatalf("added %d bytes; want a UTF-8 expansion within the %d-byte budget", n, maxExpandedURLBytes)
+	}
+
+	fetched = nil
+	req.Messages = req.Messages[:2]
+	out, err = chatPrompt(t.Context(), req, false, fetch)
+	testutil.NoError(t, err)
+	testutil.Equal(t, len(fetched), 0)
+	testutil.Equal(t, out, renderPrompt(req))
+}
+
+func TestChatPromptCountsToolInstructionsBeforeFetching(t *testing.T) {
+	req := upstream.UpstreamRequest{Tools: []any{map[string]string{"description": strings.Repeat("x", maxChatPromptBytes)}}}
+	testutil.NoError(t, json.Unmarshal([]byte(`[{"role":"user","content":"https://new.example/now"}]`), &req.Messages))
+	_, err := chatPrompt(t.Context(), req, true, func(context.Context, string) (string, bool, error) {
+		t.Fatal("a rejected prompt must not fetch its links")
+		return "", false, nil
+	})
+	message, local := apperrors.LocalRequestMessage(err)
+	testutil.True(t, local)
+	testutil.MustContain(t, message, "128 KiB")
 }
 
 // The shared outbound guard must reject the addresses that turn this into an

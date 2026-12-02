@@ -21,26 +21,24 @@ import (
 
 const defaultCacheTTL = config.LoadBalancerCacheTTL
 
-// DefaultAccountConcurrency is the per-account in-flight ceiling every provider
-// falls back to when the account carries no explicit max_concurrent. A single
-// provider slot is too narrow for a gateway that multiplexes a chat turn with
-// its client's side calls: with one slot the second concurrent request waits out
-// the whole reservation window and then fails as an overload, even though the
-// upstream account is healthy. Providers used to differ here (WorkBuddy 3, the
-// others 1); they now share one explicit value so the pool's
-// capacity is a deliberate setting rather than a per-channel accident.
+// DefaultAccountConcurrency is the usual in-flight ceiling without an explicit
+// per-account max_concurrent.
 const DefaultAccountConcurrency int64 = 10
 
 // EffectiveAccountConcurrencyLimit resolves the in-flight ceiling for one
-// account. An explicit per-account value always wins; a known provider falls
-// back to DefaultAccountConcurrency; an unknown account type stays unlimited so
-// a future channel is not silently throttled before it has a documented limit.
+// account. An explicit per-account value always wins, and an unknown account
+// type stays unlimited.
 func EffectiveAccountConcurrencyLimit(acc *store.Account) int64 {
 	if acc == nil {
 		return 0
 	}
 	if acc.MaxConcurrent > 0 {
 		return int64(acc.MaxConcurrent)
+	}
+	if strings.EqualFold(acc.AccountType, "doubao") {
+		// Start conservatively for Doubao browser accounts. Spacing out
+		// submissions alone does not limit how many generations overlap.
+		return 2
 	}
 	if channel.IsSupported(acc.AccountType) {
 		return DefaultAccountConcurrency

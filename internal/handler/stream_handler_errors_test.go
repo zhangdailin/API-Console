@@ -52,6 +52,7 @@ func TestInjectNoAvailableAccountError_RateLimitAnswers429(t *testing.T) {
 	sh.InjectNoAvailableAccountError(
 		`upstream API error: status=429, body={"code":"rate-limited","message":"You have hit the rate limit."}`,
 		errors.New("no enabled accounts available for channel: workbuddy (all matching accounts are rate-limited or cooling down)"),
+		0,
 	)
 
 	// A non-streaming request has committed nothing yet, so the failure is a real
@@ -76,6 +77,7 @@ func TestInjectNoAvailableAccountError_CreditExhaustionIsChannelNeutral(t *testi
 	sh.InjectNoAvailableAccountError(
 		`workbuddy API error: status=429, message={"error":{"data":{"code":14018,"msg":"Credits exhausted. Please visit the link below to purchase add-on packs"}}}`,
 		nil,
+		0,
 	)
 
 	testutil.Equal(t, rec.Code, http.StatusTooManyRequests)
@@ -107,6 +109,7 @@ func TestInjectNoAvailableAccountError_StreamingReportsInBandError(t *testing.T)
 	sh.InjectNoAvailableAccountError(
 		`upstream API error: status=429, body={"code":"rate-limited"}`,
 		errors.New("no enabled accounts available for channel: workbuddy (all matching accounts are rate-limited or cooling down)"),
+		0,
 	)
 
 	testutil.Equal(t, rec.Code, http.StatusOK)
@@ -130,7 +133,7 @@ func TestStreamError_OpenAIFormatRespectsWhetherTheStreamStarted(t *testing.T) {
 		rec := httptest.NewRecorder()
 		sh := newStreamHandler(&config.Config{}, rec, debug.New(false, false), true, adapter.FormatOpenAI)
 
-		sh.InjectNoAvailableAccountError(`upstream API error: status=429`, errors.New("no enabled accounts available"))
+		sh.InjectNoAvailableAccountError(`upstream API error: status=429`, errors.New("no enabled accounts available"), 0)
 
 		testutil.Equal(t, rec.Code, http.StatusTooManyRequests)
 		body := rec.Body.String()
@@ -146,7 +149,7 @@ func TestStreamError_OpenAIFormatRespectsWhetherTheStreamStarted(t *testing.T) {
 			Event: map[string]any{"delta": "partial"},
 		})
 
-		sh.InjectNoAvailableAccountError(`upstream API error: status=429`, errors.New("no enabled accounts available"))
+		sh.InjectNoAvailableAccountError(`upstream API error: status=429`, errors.New("no enabled accounts available"), 0)
 
 		body := rec.Body.String()
 		testutil.MustContainAll(t, body, `"error":{`, "rate-limited")

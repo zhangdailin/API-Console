@@ -334,17 +334,17 @@ func TestHandleMessages_AccountSwitchUsesHandlerConnTracker(t *testing.T) {
 	testutil.Equal(t, localTracker.GetCount(acc2.ID), 1)
 }
 
-func TestDefaultAccountConcurrencyLimitIsTen(t *testing.T) {
+func TestDefaultAccountConcurrencyLimit(t *testing.T) {
 	t.Parallel()
 
-	// Every provider shares one default. The per-channel values this replaced
-	// (WorkBuddy 3, Grok 1) made a channel's capacity depend on
-	// which switch arm it happened to fall into.
+	// Doubao browser accounts start with a smaller limit; explicit limits win.
 	for _, accountType := range []string{"grok", "workbuddy", "cline"} {
 		testutil.Equal(t, effectiveAccountConcurrencyLimit(&store.Account{AccountType: accountType}), 10)
 	}
 	testutil.Equal(t, effectiveAccountConcurrencyLimit(&store.Account{AccountType: "workbuddy", MaxConcurrent: 7}), 7)
 	testutil.Equal(t, effectiveAccountConcurrencyLimit(&store.Account{AccountType: "cline", MaxConcurrent: 4}), 4)
+	testutil.Equal(t, effectiveAccountConcurrencyLimit(&store.Account{AccountType: "doubao"}), 2)
+	testutil.Equal(t, effectiveAccountConcurrencyLimit(&store.Account{AccountType: "doubao", MaxConcurrent: 4}), 4)
 }
 
 func TestTryAcquireTrackedAccount_DoesNotAdmitRequestPastLimit(t *testing.T) {

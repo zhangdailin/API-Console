@@ -180,6 +180,7 @@ func (e *messageExecution) run() {
 		}
 		errStr := err.Error()
 		errClass := apperrors.ClassifyUpstreamError(errStr)
+		retryAfter := upstreamRetryAfter(err)
 		if e.sh.hasAnyOutput() {
 			slog.Warn("Upstream failed after partial output, skip retry to avoid duplicated token billing", "trace_id", e.traceID, "attempt", upstreamReq.Attempt, "error", err)
 			// Partial content is not a successful completion. Streaming responses
@@ -187,7 +188,7 @@ func (e *messageExecution) run() {
 			// non-streaming responses have committed nothing and can still return
 			// the correct HTTP error without leaking the partial draft.
 			e.sh.reportRequestFailure("Reporting upstream failure after partial output",
-				errClass.Category, apperrors.PublicMessage(errStr), upstreamRetryAfter(err))
+				errClass.Category, apperrors.PublicMessage(errStr), retryAfter)
 			return
 		}
 
@@ -198,6 +199,10 @@ func (e *messageExecution) run() {
 		// retried. The scheduler reads the same policy, so a failure cannot be
 		// "cooling down" for one entrance and "retryable" for the other.
 		verdict := accountpolicy.Classify(e.currentAccount, err, e.req.Model)
+		doubaoThrottle := e.targetChannel == "doubao" && errClass.Category == "rate_limit" && verdict.Scope == accountpolicy.ScopeAccount
+		if doubaoThrottle && retryAfter == 0 {
+			retryAfter = verdict.Cooldown
+		}
 		// The same refusal from a second account is about the request, not the
 		// accounts: stop here rather than stamp the next one. Without this an
 		// unrecognised request-scoped 403 walks the whole pool and empties it.
@@ -205,7 +210,7 @@ func (e *messageExecution) run() {
 			slog.Error("Identical refusal from a second account; not marking further accounts",
 				"trace_id", e.traceID, "status", verdict.Status, "category", errClass.Category)
 			e.sh.reportRequestFailure("Reporting a refusal repeated across accounts",
-				errClass.Category, apperrors.PublicMessage(errStr), upstreamRetryAfter(err))
+				errClass.Category, apperrors.PublicMessage(errStr), retryAfter)
 			return
 		}
 		// Mark the account status (auth-class errors are always marked,
@@ -279,7 +284,7 @@ func (e *messageExecution) run() {
 				return
 			}
 			e.sh.reportRequestFailure("Reporting non-retriable upstream failure",
-				errClass.Category, apperrors.PublicMessage(errStr), upstreamRetryAfter(err))
+				errClass.Category, apperrors.PublicMessage(errStr), retryAfter)
 			return
 		}
 
@@ -299,12 +304,12 @@ func (e *messageExecution) run() {
 			// Same rule as the non-retriable branch above: with nothing sent yet
 			// this is a gateway failure, and the client sees it as one.
 			e.sh.reportRequestFailure("Reporting that retries are exhausted",
-				errClass.Category, apperrors.PublicMessage(errStr), upstreamRetryAfter(err))
+				errClass.Category, apperrors.PublicMessage(errStr), retryAfter)
 			return
 		}
 		if verdict.SwitchAccount && len(attemptedAccounts) >= config.MaxAccountSwitches {
 			e.sh.reportRequestFailure("Reporting that the account attempt budget is exhausted",
-				errClass.Category, apperrors.PublicMessage(errStr), upstreamRetryAfter(err))
+				errClass.Category, apperrors.PublicMessage(errStr), retryAfter)
 			return
 		}
 		retriesRemaining--
@@ -316,6 +321,7 @@ func (e *messageExecution) run() {
 			"switch_account", verdict.SwitchAccount,
 			"retries_remaining", retriesRemaining,
 		)
+		switched := false
 		if verdict.SwitchAccount && e.currentAccount != nil && e.h.loadBalancer != nil {
 			prevClient := e.apiClient
 			prevAccount := e.currentAccount
@@ -333,6 +339,7 @@ func (e *messageExecution) run() {
 
 			nextClient, nextAccount, releaseNext, nextAccountSlot, retryErr := e.h.acquireReservedAccountSelection(e.r.Context(), e.targetChannel, true, e.failedAccountIDs, upstreamReq.Model)
 			if retryErr == nil {
+				switched = nextAccount != nil && nextAccount.ID != prevAccount.ID
 				previousRelease := e.releaseClient
 				e.apiClient = nextClient
 				e.currentAccount = nextAccount
@@ -351,7 +358,7 @@ func (e *messageExecution) run() {
 					reacquired, acquired := e.h.tryAcquireTrackedAccount(e.r.Context(), prevAccount)
 					if !acquired {
 						slog.Error("No account concurrency slot available for retry", "account_id", prevAccount.ID, "category", errClass.Category)
-						e.sh.InjectNoAvailableAccountError(errStr, retryErr)
+						e.sh.InjectNoAvailableAccountError(errStr, retryErr, retryAfter)
 						e.sh.finishResponse("end_turn")
 						return
 					}
@@ -368,15 +375,16 @@ func (e *messageExecution) run() {
 					)
 				} else {
 					slog.Error("No more accounts available", "error", retryErr)
-					e.sh.InjectNoAvailableAccountError(errStr, retryErr)
+					e.sh.InjectNoAvailableAccountError(errStr, retryErr, retryAfter)
 					e.sh.finishResponse("end_turn")
 					return
 				}
 			}
 		}
 		retryDelayForAttempt := computeRetryDelay(retryDelay, attempt+1, errClass.Category)
-		if hinted := upstreamRetryAfter(err); hinted > retryDelayForAttempt {
-			retryDelayForAttempt = hinted
+		// A Doubao account's cooldown does not delay a healthy alternate.
+		if !doubaoThrottle || !switched {
+			retryDelayForAttempt = max(retryDelayForAttempt, upstreamRetryAfter(err))
 		}
 		sharedRefusal := isSharedUpstreamRefusalClass(errClass)
 		// The probe interval must fit; jitter is capped by the remaining budget.
@@ -400,7 +408,7 @@ func (e *messageExecution) run() {
 				"category", errClass.Category,
 			)
 			e.sh.reportRequestFailure("Reporting a shared refusal after the wait budget",
-				errClass.Category, apperrors.PublicMessage(errStr), upstreamRetryAfter(err))
+				errClass.Category, apperrors.PublicMessage(errStr), retryAfter)
 			return
 		}
 		if refusalWait > 0 {
@@ -408,7 +416,7 @@ func (e *messageExecution) run() {
 		}
 		if !util.RetryWaitFits(e.r.Context(), retryDelayForAttempt) {
 			e.sh.reportRequestFailure("Retry wait cannot fit within the remaining request budget",
-				errClass.Category, apperrors.PublicMessage(errStr), upstreamRetryAfter(err))
+				errClass.Category, apperrors.PublicMessage(errStr), retryAfter)
 			return
 		}
 		// Holding this account's concurrency slot through the wait starves the

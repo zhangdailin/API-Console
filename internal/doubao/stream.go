@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	apperrors "orchids-api/internal/errors"
 )
 
 const (
@@ -21,6 +23,7 @@ const (
 )
 
 var errIncompleteChatStream = errors.New("status=502: Doubao stream ended before a final answer")
+var errInvalidChatParameters = errors.New(apperrors.DoubaoInvalidParametersMessage)
 
 func consumeChatStream(body io.Reader, emit, reasoning func(string)) (string, error) {
 	var userMessageID string
@@ -447,7 +450,10 @@ func upstreamStreamError(value map[string]any) error {
 		}
 	}
 	if code == "710022002" || code == "710022004" {
-		return fmt.Errorf("status=429: doubao upstream rate limited (%s)", code)
+		return throttleError{code: code}
+	}
+	if code == "710020202" {
+		return errInvalidChatParameters
 	}
 	return fmt.Errorf("doubao stream error: %s", code)
 }

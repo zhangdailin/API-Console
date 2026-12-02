@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ type doubaoE2EStub struct {
 	chatBody string
 }
 
-func newDoubaoE2EStub() *doubaoE2EStub {
+func newDoubaoE2EStub(reply func(http.ResponseWriter, *http.Request)) *doubaoE2EStub {
 	stub := &doubaoE2EStub{}
 	stub.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -32,8 +33,12 @@ func newDoubaoE2EStub() *doubaoE2EStub {
 		case strings.HasPrefix(r.URL.Path, "/im/conversation/create"):
 			_, _ = io.WriteString(w, `{"status_code":0,"downlink_body":{"create_conv_downlink_body":{"conversation_info":{"conversation_id":"c1"}}}}`)
 		case strings.HasPrefix(r.URL.Path, "/chat/completion"):
-			stub.chatBody = string(raw)
 			w.Header().Set("Content-Type", "text/event-stream")
+			if reply != nil {
+				reply(w, r)
+				return
+			}
+			stub.chatBody = string(raw)
 			fmt.Fprintf(w, "event: FULL_MSG_NOTIFY\ndata: {\"message\":{\"message_id\":\"u1\"}}\n\n")
 			fmt.Fprintf(w, "event: CHUNK_DELTA\ndata: {\"text\":%q}\n\n", stub.answer)
 			_, _ = io.WriteString(w, "event: SSE_REPLY_END\ndata: {\"end_type\":1,\"msg_finish_attr\":{}}\n\n"+
@@ -50,7 +55,7 @@ func newDoubaoE2EStub() *doubaoE2EStub {
 // registered route table and checks the OpenAI wire on both sides: what the
 // client is sent back, and what of the request reaches the upstream prompt.
 func TestDoubaoChatCompletionsWireShape(t *testing.T) {
-	stub := newDoubaoE2EStub()
+	stub := newDoubaoE2EStub(nil)
 	defer stub.Close()
 	cfg := &config.Config{AdminUser: "admin", AdminPass: "secret", AdminToken: "admintoken", AdminPath: "/admin",
 		DoubaoBaseURL: stub.URL, DoubaoAccountsURL: stub.URL, DoubaoRequestGapMS: 1}
@@ -132,10 +137,72 @@ func TestDoubaoChatCompletionsWireShape(t *testing.T) {
 	chat(`{"a":1}`, `{"model":"doubao","response_format":{"type":"json_object"},`+user+`}`)
 	testutil.MustContain(t, stub.chatBody, "Respond with one valid JSON object only")
 
+	status, body = chat("ok", `{"model":"doubao","messages":[{"role":"user","content":"`+strings.Repeat("x", 128<<10)+`"}]}`)
+	testutil.Equal(t, status, http.StatusBadRequest)
+	testutil.MustContain(t, body, "Shorten the history or attach long documents as files")
+	testutil.Equal(t, stub.chatBody, "")
+
 	// An image in the standard chat shape is an attachment, not a part to drop:
 	// the stub has no upload endpoint, so reaching it is a failure here.
 	status, _ = chat("ok", `{"model":"doubao","messages":[{"role":"user","content":[{"type":"text","text":"what is this"},`+
 		`{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}}]}]}`)
 	testutil.NotEqual(t, status, http.StatusOK)
 	testutil.Equal(t, stub.chatBody, "")
+
+}
+
+func TestDoubaoRequestFailuresAndCooldown(t *testing.T) {
+	const invalid = `{"error_code":710020202,"error_msg":"private upstream detail"}`
+	const limited = `{"error_code":710022002}`
+	for _, tc := range []struct {
+		name, upstreamError, want, retryAfter string
+		accounts, wantStatus, wantCalls       int
+	}{
+		{"bad parameters", invalid, "710020202", "", 2, http.StatusBadRequest, 1},
+		{"rate limit with no alternate", limited, "no alternate account was available", "45", 1, http.StatusTooManyRequests, 1},
+		{"rate limit with alternate", limited, "healthy alternate", "", 2, http.StatusOK, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			stub := newDoubaoE2EStub(func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) == 2 {
+					fmt.Fprint(w, "event: CHUNK_DELTA\ndata: {\"text\":\"healthy alternate\"}\n\nevent: SSE_REPLY_END\ndata: {\"end_type\":3}\n\n")
+					return
+				}
+				if tc.upstreamError == limited {
+					w.Header().Set("Retry-After", "45")
+				}
+				fmt.Fprintf(w, "event: STREAM_ERROR\ndata: %s\n\n", tc.upstreamError)
+			})
+			defer stub.Close()
+			cfg := &config.Config{AdminUser: "admin", AdminPass: "secret", AdminToken: "admintoken", AdminPath: "/admin",
+				DoubaoBaseURL: stub.URL, DoubaoRequestGapMS: 1, MaxRetries: 1, RequestTimeout: 5}
+			mux, s, h := newRouteMux(t, "doubao-failures:", cfg)
+			e := newChannelE2EWith(t, mux, s, h, "sk-doubao-failures")
+			for i := range tc.accounts {
+				testutil.NoError(t, s.CreateAccount(t.Context(), &store.Account{
+					Name: fmt.Sprintf("d%d", i), AccountType: "doubao", ClientCookie: fmt.Sprintf(`{"sessionid":"x%d","s_v_web_id":"fp"}`, i),
+					Enabled: true, Weight: 1, DoubaoVerifiedAt: time.Now(),
+				}))
+			}
+			_, err := s.ReconcileDiscoveredModels(t.Context(), "doubao", []*store.Model{{Channel: "doubao", ModelID: "doubao",
+				Name: "Doubao", Status: store.ModelStatusAvailable, Verified: true, Provider: "doubao-web", Capabilities: []string{store.CapabilityChat}}},
+				store.ModelReconcileOptions{Prune: true})
+			testutil.NoError(t, err)
+			resp := e.do(t, http.MethodPost, "/doubao/v1/chat/completions", `{"model":"doubao","messages":[{"role":"user","content":"hi"}]}`, false)
+			testutil.Equal(t, resp.StatusCode, tc.wantStatus)
+			testutil.Equal(t, resp.Header.Get("Retry-After"), tc.retryAfter)
+			body := e.readBody(t, resp)
+			testutil.MustContain(t, body, tc.want)
+			testutil.CheckNotContain(t, body, "private upstream detail")
+			testutil.Equal(t, int(calls.Load()), tc.wantCalls)
+			if tc.upstreamError == invalid {
+				accounts, err := s.ListAccounts(t.Context())
+				testutil.NoError(t, err)
+				for _, account := range accounts {
+					testutil.Equal(t, account.StatusCode, "")
+				}
+			}
+		})
+	}
 }

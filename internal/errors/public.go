@@ -5,10 +5,16 @@ import (
 	"strings"
 )
 
+// DoubaoInvalidParametersMessage is fixed gateway text for upstream code 710020202.
+const DoubaoInvalidParametersMessage = "Doubao rejected the request parameters (710020202). Shorten the conversation or check its input."
+
 // PublicMessage converts an internal/upstream error into a stable, actionable
 // message without exposing response bodies, credentials, cookies or provider
 // implementation details. The request ID is returned separately by middleware.
 func PublicMessage(errText string) string {
+	if strings.TrimSpace(errText) == DoubaoInvalidParametersMessage {
+		return DoubaoInvalidParametersMessage
+	}
 	return messageForCategory(ClassifyUpstreamError(errText).Category)
 }
 
@@ -72,7 +78,7 @@ var messageForCategoryTable = map[string]string{
 	"account_restricted":        "The upstream account is restricted due to unusual activity. Requests are skipped during its restriction window; check the account in the official client or submit an appeal.",
 	"verification_required":     "The upstream account needs human verification. Open the provider's web app with this account, complete the challenge, then retry.",
 	"quota_exhausted":           "The available upstream accounts have exhausted their quota. Retry after the quota resets or add capacity.",
-	"rate_limit":                "The available upstream accounts are rate-limited. Retry after the cooldown.",
+	"rate_limit":                "The upstream rate-limited the request. Retry after the cooldown.",
 	"model_unavailable":         "The requested model is unavailable for the selected upstream accounts.",
 	"client":                    "The upstream rejected the request parameters or model. Check the request and model selection.",
 	"request_validation":        "The gateway rejected the request during local validation. Check the supported request fields and limits; no upstream generation was made.",

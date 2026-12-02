@@ -387,12 +387,14 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 	if err := validateTextOnly(req); err != nil {
 		return err
 	}
-	if err := waitTurn(ctx, c.acc.ID, c.cfg); err != nil {
-		return err
-	}
 	jar := c.jar()
 	if len(jar) == 0 {
 		return fmt.Errorf("status=401: doubao account is missing a cookie")
+	}
+	toolMode := usesTools(req)
+	promptText, err := chatPrompt(ctx, req, toolMode, c.fetchURLText)
+	if err != nil {
+		return err
 	}
 	if err := c.bindConversationIdentity(ctx, req.ConversationID); err != nil {
 		return fmt.Errorf("could not generate Doubao conversation identity: %w", err)
@@ -401,19 +403,11 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 	if err != nil {
 		return err
 	}
-	promptText := renderPrompt(req)
-	promptText, err = c.expandPromptURLs(ctx, promptText)
+	attachments, err := c.uploadRequestAttachments(ctx, jar, req)
 	if err != nil {
 		return err
 	}
-	toolMode := usesTools(req)
-	if toolMode {
-		promptText += toolInstruction(req.Tools, req.ToolChoice)
-	} else {
-		promptText += formatInstruction(req)
-	}
-	attachments, err := c.uploadRequestAttachments(ctx, jar, req)
-	if err != nil {
+	if err := waitTurn(ctx, c.acc.ID, c.cfg); err != nil {
 		return err
 	}
 	localID := fmt.Sprintf("local_%d", time.Now().UnixMilli())
@@ -444,7 +438,7 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 		raw, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
 		err := statusError(response.StatusCode, raw)
 		c.noteVerification(ctx, err)
-		return err
+		return withRetryAfter(err, response.Header)
 	}
 	text, err := consumeChatStream(response.Body, func(delta string) {
 		if !toolMode && onMessage != nil {
@@ -457,7 +451,7 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 	})
 	if err != nil {
 		c.noteVerification(ctx, err)
-		return err
+		return withRetryAfter(err, response.Header)
 	}
 	if text != "" {
 		c.clearVerificationOnSuccess(ctx)
@@ -578,8 +572,20 @@ func statusError(status int, raw []byte) error {
 			return &verificationRequired{code: "710022004", decision: decision, raw: raw}
 		}
 	}
-	if strings.Contains(text, "710022002") || strings.Contains(text, "710022004") || status == 429 {
-		return fmt.Errorf("status=429: doubao upstream rate limited")
+	for _, code := range []string{"710022002", "710022004"} {
+		if strings.Contains(text, code) {
+			return throttleError{code: code}
+		}
+	}
+	if status == http.StatusTooManyRequests {
+		return throttleError{}
+	}
+	if status == http.StatusBadRequest {
+		var body map[string]any
+		if json.Unmarshal(raw, &body) == nil &&
+			(errorCodeString(body["error_code"]) == "710020202" || errorCodeString(body["code"]) == "710020202") {
+			return errInvalidChatParameters
+		}
 	}
 	if status == 401 {
 		return errSessionRejected
@@ -588,6 +594,29 @@ func statusError(status int, raw []byte) error {
 		return fmt.Errorf("status=403: doubao upstream access denied")
 	}
 	return fmt.Errorf("status=%d: doubao upstream error", status)
+}
+
+type throttleError struct {
+	code string
+	wait time.Duration
+}
+
+func (e throttleError) Error() string {
+	const message = "status=429: doubao upstream rate limited"
+	if e.code == "" {
+		return message
+	}
+	return message + " (" + e.code + ")"
+}
+
+func (e throttleError) RetryAfter() time.Duration { return e.wait }
+
+func withRetryAfter(err error, header http.Header) error {
+	if limited, ok := err.(throttleError); ok {
+		limited.wait = httpclient.ParseRetryAfter(header.Get("Retry-After"), time.Now(), 0)
+		return limited
+	}
+	return err
 }
 
 var turns = struct {
@@ -600,22 +629,25 @@ func waitTurn(ctx context.Context, accountID int64, cfg *config.Config) error {
 	if cfg != nil && cfg.DoubaoRequestGapMS > 0 {
 		gap = time.Duration(cfg.DoubaoRequestGapMS) * time.Millisecond
 	}
-	turns.Lock()
-	next := turns.last[accountID].Add(gap)
-	now := time.Now()
-	if next.Before(now) {
-		next = now
-	}
-	turns.last[accountID] = next
-	turns.Unlock()
-	if wait := time.Until(next); wait > 0 {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		turns.Lock()
+		now := time.Now()
+		wait := turns.last[accountID].Add(gap).Sub(now)
+		if wait <= 0 {
+			turns.last[accountID] = now
+			turns.Unlock()
+			return nil
+		}
+		turns.Unlock()
 		timer := time.NewTimer(wait)
-		defer timer.Stop()
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
 		case <-timer.C:
 		}
 	}
-	return nil
 }

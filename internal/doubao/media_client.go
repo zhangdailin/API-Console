@@ -43,9 +43,6 @@ type mediaRequest struct {
 
 func (c *Client) generateMedia(ctx context.Context, req mediaRequest) ([]generatedMedia, error) {
 	video := req.Model == VideoModel
-	if err := waitTurn(ctx, c.acc.ID, c.cfg); err != nil {
-		return nil, err
-	}
 	jar := c.jar()
 	if err := c.bindConversationIdentity(ctx, ""); err != nil {
 		return nil, err
@@ -61,6 +58,9 @@ func (c *Client) generateMedia(ctx context.Context, req mediaRequest) ([]generat
 			attachment["extra"] = map[string]string{"refer_types": "overall"}
 		}
 		refs = append(refs, attachment)
+	}
+	if err := waitTurn(ctx, c.acc.ID, c.cfg); err != nil {
+		return nil, err
 	}
 	result, task, err := c.mediaCall(ctx, jar, buildMediaPayload(req, refs), video)
 	if err != nil {

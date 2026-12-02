@@ -20,6 +20,9 @@ const (
 	PoolClineInferenceCapMessage = "Request failed: this Cline account reached its inference cap and is cooling down. Please wait for the cap window to pass or add another Cline account."
 	// PoolRateLimitedMessage answers a pool every account of which is cooling down.
 	PoolRateLimitedMessage = "Request failed: all available accounts for this channel are currently rate-limited. Please wait for cooldown or add another valid account."
+	// PoolUpstreamRateLimitedMessage applies when the last attempt was limited
+	// and selection established no specific reason for the lack of a fallback.
+	PoolUpstreamRateLimitedMessage = "The upstream rate-limited the request and no alternate account was available. Retry after the cooldown."
 	// PoolBusyMessage answers a pool whose accounts are all serving other requests.
 	PoolBusyMessage = "Request failed: every account for this channel is busy with other requests. Please retry shortly."
 	// PoolModelUnavailableMessage answers a request for a model the channel's
@@ -100,7 +103,7 @@ func ClassifyPoolExhaustion(selectErr error, lastErr string) PoolExhaustion {
 	case strings.Contains(lowerSelect, "is not available in the current") && strings.Contains(lowerSelect, "account pool"):
 		return PoolExhaustion{Category: "model_unavailable", Message: PoolModelUnavailableMessage}
 	case ClassifyUpstreamError(lastErr).Category == "rate_limit":
-		return PoolExhaustion{Category: "rate_limit", Message: PoolRateLimitedMessage}
+		return PoolExhaustion{Category: "rate_limit", Message: PoolUpstreamRateLimitedMessage}
 	}
 	return PoolExhaustion{}
 }
