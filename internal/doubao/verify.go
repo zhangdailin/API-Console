@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"orchids-api/internal/accountpolicy"
+	"orchids-api/internal/util"
 	"regexp"
 	"strings"
 	"sync"
@@ -233,7 +234,7 @@ func (c *Client) noteVerification(ctx context.Context, err error) {
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	saveErr := c.store.SaveDoubaoVerification(saveCtx, c.acc.ID, store.DoubaoVerificationChallenge{
-		ID: randomUUID(), Decision: challenge.raw, DeviceID: request.DoubaoDeviceID, Fingerprint: fp,
+		ID: util.RandomUUID(), Decision: challenge.raw, DeviceID: request.DoubaoDeviceID, Fingerprint: fp,
 		AccountVersion: store.DoubaoSessionVersion(c.acc), RequestVersion: store.DoubaoSessionVersion(request),
 		Message: challenge.Error(), RecordedAt: now, ParkUntil: now.Add(accountpolicy.CooldownVerification),
 	})

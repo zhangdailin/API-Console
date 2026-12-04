@@ -12,12 +12,13 @@ import (
 	"strings"
 	"testing"
 
-	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
-	"google.golang.org/protobuf/proto"
 	"orchids-api/internal/debug"
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
+
+	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestModelMismatchAcceptedWithoutReplayAndRedactsUnknownIDs(t *testing.T) {

@@ -51,7 +51,7 @@ func (h *Handler) HandleAdminVoiceToken(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	client := h.currentClient()
+	client := h.webClient()
 	if client == nil {
 		httpserver.WriteError(w, http.StatusServiceUnavailable, "grok client not configured")
 		return

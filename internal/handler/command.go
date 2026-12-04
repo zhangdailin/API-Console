@@ -126,16 +126,11 @@ func writeLocalTextResponse(w http.ResponseWriter, req ClaudeRequest, responseFo
 			return
 		}
 
-		startData, _ := marshalSSEMessageStartBytes(msgID, req.Model, inputTokens, 0)
-		blockStart, _ := marshalSSEContentBlockStartTextBytes(0)
-		blockDelta, _ := marshalSSEContentBlockDeltaTextBytes(0, text)
-		blockStop, _ := marshalSSEContentBlockStopBytes(0)
-		msgDelta, _ := marshalSSEMessageDeltaBytes("end_turn", outputTokens)
-		write("message_start", startData)
-		write("content_block_start", blockStart)
-		write("content_block_delta", blockDelta)
-		write("content_block_stop", blockStop)
-		write("message_delta", msgDelta)
+		write("message_start", appendSSEMessageStart(make([]byte, 0, 192+len(msgID)+len(req.Model)), msgID, req.Model, inputTokens, 0))
+		write("content_block_start", appendSSEContentBlockStartText(make([]byte, 0, 96), 0))
+		write("content_block_delta", appendSSEContentBlockDeltaText(make([]byte, 0, 80+len(text)), 0, text))
+		write("content_block_stop", appendSSEContentBlockStop(make([]byte, 0, 48), 0))
+		write("message_delta", appendSSEMessageDelta(make([]byte, 0, 88), "end_turn", outputTokens))
 		write("message_stop", sseMessageStopBytes)
 		return
 	}

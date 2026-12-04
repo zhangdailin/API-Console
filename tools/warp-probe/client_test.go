@@ -7,15 +7,17 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"orchids-api/internal/warpproto"
 )
 
 func TestVerificationURLsRejectUntrustedOrigins(t *testing.T) {
 	for _, u := range []string{"http://app.warp.dev/x", "https://evil.example/x", "https://app.warp.dev.evil.example/x", "https://user@app.warp.dev/x", "https://app.warp.dev:8443/x"} {
-		if validVerificationURL(u) {
+		if warpproto.ValidVerificationURL(u) {
 			t.Fatal("accepted untrusted URL")
 		}
 	}
-	if !validVerificationURL("https://app.warp.dev/device?user_code=TEST") {
+	if !warpproto.ValidVerificationURL("https://app.warp.dev/device?user_code=TEST") {
 		t.Fatal("official URL rejected")
 	}
 }
@@ -43,7 +45,7 @@ func TestPendingAndSlowDown(t *testing.T) {
 			c := &probeClient{http: s.Client()}
 			var d any
 			e := c.json(context.Background(), s.URL, "application/json", nil, "", &d)
-			if !errors.Is(e, pendingAuthorization) && !errors.Is(e, slowAuthorization) {
+			if !errors.Is(e, errPendingAuthorization) && !errors.Is(e, errSlowAuthorization) {
 				t.Fatal("pending response misclassified")
 			}
 		})
@@ -61,8 +63,7 @@ func TestCatalogFiltersDisabledAndRejectsFallback(t *testing.T) {
 	}
 }
 func TestDeviceExchangeUsesOfficialFormWithoutReturningRefreshCredential(t *testing.T) {
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			t.Fatal(err)
 		}

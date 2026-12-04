@@ -87,7 +87,7 @@ func (h *streamHandler) emitSSEFrameLocked(event string, data []byte, final bool
 		return
 	}
 	h.notifyStreamFlushLocked()
-	if h.config != nil && h.config.DebugEnabled && h.config.DebugLogSSE {
+	if h.config != nil && h.config.DebugEnabled {
 		h.logger.LogOutputSSE(event, string(data))
 	}
 }
@@ -116,11 +116,7 @@ func (h *streamHandler) writeSSEBytesLocked(event string, data []byte) {
 	}
 }
 
-func (h *streamHandler) writeEncodedSSELocked(event string, raw []byte, err error, final bool) {
-	if err != nil {
-		h.markWriteErrorLocked(event, err)
-		return
-	}
+func (h *streamHandler) writeEncodedSSELocked(event string, raw []byte, final bool) {
 	h.ssePayloadScratch = raw[:0]
 	if final {
 		h.emitSSEFrameLocked(event, raw, true)
@@ -130,48 +126,53 @@ func (h *streamHandler) writeEncodedSSELocked(event string, raw []byte, err erro
 }
 
 func (h *streamHandler) writeSSEContentBlockStartToolUseLocked(index int, id, name string, final bool) {
-	raw, err := appendSSEContentBlockStartToolUse(h.ssePayloadScratch[:0], index, id, name)
-	h.writeEncodedSSELocked("content_block_start", raw, err, final)
+	raw := appendSSEContentBlockStartToolUse(h.ssePayloadScratch[:0], index, id, name)
+	h.writeEncodedSSELocked("content_block_start", raw, final)
 }
 
 func (h *streamHandler) writeSSEContentBlockStartTextLocked(index int) {
-	raw, err := appendSSEContentBlockStartText(h.ssePayloadScratch[:0], index)
-	h.writeEncodedSSELocked("content_block_start", raw, err, false)
+	raw := appendSSEContentBlockStartText(h.ssePayloadScratch[:0], index)
+	h.writeEncodedSSELocked("content_block_start", raw, false)
 }
 
 func (h *streamHandler) writeSSEContentBlockDeltaInputJSONLocked(index int, partialJSON string, final bool) {
-	raw, err := appendSSEContentBlockDeltaInputJSON(h.ssePayloadScratch[:0], index, partialJSON)
-	h.writeEncodedSSELocked("content_block_delta", raw, err, final)
+	raw := appendSSEContentBlockDeltaInputJSON(h.ssePayloadScratch[:0], index, partialJSON)
+	h.writeEncodedSSELocked("content_block_delta", raw, final)
 }
 
 func (h *streamHandler) writeSSEContentBlockDeltaTextLocked(index int, text string) {
-	raw, err := appendSSEContentBlockDeltaText(h.ssePayloadScratch[:0], index, text)
-	h.writeEncodedSSELocked("content_block_delta", raw, err, false)
+	raw := appendSSEContentBlockDeltaText(h.ssePayloadScratch[:0], index, text)
+	h.writeEncodedSSELocked("content_block_delta", raw, false)
 }
 
 func (h *streamHandler) writeSSEContentBlockDeltaThinkingLocked(index int, thinking string) {
-	raw, err := appendSSEContentBlockDeltaThinking(h.ssePayloadScratch[:0], index, thinking)
-	h.writeEncodedSSELocked("content_block_delta", raw, err, false)
+	raw := appendSSEContentBlockDeltaThinking(h.ssePayloadScratch[:0], index, thinking)
+	h.writeEncodedSSELocked("content_block_delta", raw, false)
 }
 
 func (h *streamHandler) writeSSEContentBlockStopLocked(index int, final bool) {
-	raw, err := appendSSEContentBlockStop(h.ssePayloadScratch[:0], index)
-	h.writeEncodedSSELocked("content_block_stop", raw, err, final)
+	raw := appendSSEContentBlockStop(h.ssePayloadScratch[:0], index)
+	h.writeEncodedSSELocked("content_block_stop", raw, final)
 }
 
 func (h *streamHandler) writeSSEMessageDeltaLocked(stopReason string, outputTokens int) {
-	raw, err := appendSSEMessageDelta(h.ssePayloadScratch[:0], stopReason, outputTokens)
-	if err == nil && h.exclusiveUsage.active {
+	raw := appendSSEMessageDelta(h.ssePayloadScratch[:0], stopReason, outputTokens)
+	if h.exclusiveUsage.active {
 		// The explicit Chat dialect carries canonical inclusive input without
 		// reinterpreting a partial native Messages projection as a full total.
 		raw = raw[:bytes.LastIndex(raw, []byte(`"usage":`))+len(`"usage":`)]
+		var err error
 		raw, err = h.appendExclusiveWireUsage(raw, h.canonicalWireUsage || h.responseFormat == adapter.FormatOpenAI)
+		if err != nil {
+			h.markWriteErrorLocked("message_delta", err)
+			return
+		}
 		raw = append(raw, '}')
-	} else if err == nil && h.useUpstreamUsage && (h.canonicalWireUsage || h.responseFormat == adapter.FormatOpenAI) {
+	} else if h.useUpstreamUsage && (h.canonicalWireUsage || h.responseFormat == adapter.FormatOpenAI) {
 		raw = raw[:bytes.LastIndex(raw, []byte(`"usage":`))+len(`"usage":`)]
 		raw = appendCanonicalWireUsage(raw, h.inputTokens, h.outputTokens, h.cachedInputTokens, h.cacheWriteTokens)
 		raw = append(raw, '}')
-	} else if err == nil && h.useUpstreamUsage {
+	} else if h.useUpstreamUsage {
 		// The opening input count may be an estimate. Preserve the authoritative
 		// final counters for Messages clients and the typed Responses bridge.
 		raw = raw[:len(raw)-2]
@@ -183,7 +184,7 @@ func (h *streamHandler) writeSSEMessageDeltaLocked(stopReason string, outputToke
 		raw = strconv.AppendInt(raw, int64(h.cacheWriteTokens), 10)
 		raw = append(raw, '}', '}')
 	}
-	h.writeEncodedSSELocked("message_delta", raw, err, true)
+	h.writeEncodedSSELocked("message_delta", raw, true)
 }
 
 // writeMessageStartLocked emits the opening frame. It takes the lock as held.
@@ -191,15 +192,16 @@ func (h *streamHandler) writeMessageStartLocked(model string, inputTokens, outpu
 	if !h.isStream || h.hasReturn {
 		return
 	}
-	raw, err := appendSSEMessageStart(nil, h.msgID, model, inputTokens, outputTokens)
-	if err == nil && h.exclusiveUsage.active {
+	raw := appendSSEMessageStart(nil, h.msgID, model, inputTokens, outputTokens)
+	if h.exclusiveUsage.active {
 		raw = raw[:bytes.LastIndex(raw, []byte(`"usage":`))+len(`"usage":`)]
+		var err error
 		raw, err = h.appendExclusiveWireUsage(raw, h.canonicalWireUsage || h.responseFormat == adapter.FormatOpenAI)
+		if err != nil {
+			h.markWriteErrorLocked("message_start", err)
+			return
+		}
 		raw = append(raw, '}', '}')
-	}
-	if err != nil {
-		h.markWriteErrorLocked("message_start", err)
-		return
 	}
 	h.messageStartWritten = true
 	h.writeSSEBytesLocked("message_start", raw)

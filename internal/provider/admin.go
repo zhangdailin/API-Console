@@ -163,6 +163,17 @@ type LoginPayloadUpdater interface {
 	LoginPayload() (qrCode, verificationURL string, expiresAt time.Time)
 }
 
+// CredentialKeyFor returns prefix+candidate for the first non-blank credential
+// candidate, or "" when all candidates are blank.
+func CredentialKeyFor(prefix string, candidates ...string) string {
+	for _, candidate := range candidates {
+		if strings.TrimSpace(candidate) != "" {
+			return prefix + candidate
+		}
+	}
+	return ""
+}
+
 // PreserveBlank keeps the stored value when an edit left the field blank. It
 // normalizes neither the stored credential nor a whitespace-only inbound value
 // whose stored counterpart is also empty.

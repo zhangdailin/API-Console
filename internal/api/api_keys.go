@@ -2,8 +2,6 @@ package api
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -223,11 +221,9 @@ func (a *API) HandleKeys(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		hash := sha256.Sum256([]byte(fullKey))
-		hashStr := hex.EncodeToString(hash[:])
 		key := store.ApiKey{
 			Name:                 req.Name,
-			KeyHash:              hashStr,
+			KeyHash:              store.HashApiKey(fullKey),
 			KeyFull:              fullKey,
 			KeyPrefix:            "sk-",
 			KeySuffix:            fullKey[len(fullKey)-4:],
@@ -255,11 +251,7 @@ func (a *API) HandleKeys(w http.ResponseWriter, r *http.Request) {
 // writeApiKeyStoreError reports a store failure on a key the console named.
 // A key that is not there is a 404; anything else is the store's own text.
 func writeApiKeyStoreError(w http.ResponseWriter, err error) {
-	if errors.Is(err, store.ErrNoRows) {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
-	}
-	http.Error(w, err.Error(), http.StatusInternalServerError)
+	writeStoreError(w, err, "not found")
 }
 
 func (a *API) HandleKeyByID(w http.ResponseWriter, r *http.Request) {

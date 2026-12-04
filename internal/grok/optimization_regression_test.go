@@ -16,9 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"orchids-api/internal/testutil"
+
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
-	"orchids-api/internal/testutil"
 )
 
 func TestOptimizationPayloadCloneSharesStringsAndIsolatesContainers(t *testing.T) {

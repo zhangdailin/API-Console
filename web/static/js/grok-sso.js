@@ -5,7 +5,7 @@
 // leave the browser once, on import, and the server never returns them.
 (function () {
   const state = { mode: "build", plane: "", busy: false };
-  const $ = (id) => document.getElementById(id);
+  const { el: $ } = ConsoleUI;
 
   // parseTokens mirrors the server's accepted shapes so the operator sees the
   // count before submitting. The server re-parses and is the authority.

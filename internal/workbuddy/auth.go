@@ -192,7 +192,7 @@ func applyChatHeaders(req *http.Request, accessToken, uid string) {
 	req.Header.Set("X-Private-Data", "true")
 	req.Header.Set("X-IDE-Name", "WorkBuddy")
 	req.Header.Set("X-IDE-Type", "WorkBuddy")
-	req.Header.Set("X-IDE-Version", clientVersion)
+	req.Header.Set("X-IDE-Version", LoginClientVersion)
 	req.Header.Set("X-Product", "SaaS")
 
 	conversation := newWorkBuddyMessageID()

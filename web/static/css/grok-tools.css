@@ -4,7 +4,6 @@
   --grok-card-border: var(--border-color);
   --grok-soft-bg: color-mix(in srgb, var(--text-main) 3%, transparent);
   --grok-muted-bg: color-mix(in srgb, var(--text-main) 6%, transparent);
-  --grok-line: var(--border-color);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -184,7 +183,6 @@
   flex-wrap: wrap;
 }
 
-.inline-flex-row,
 .function-actions,
 .selection-toolbar,
 .imagine-header-actions,
@@ -1031,7 +1029,7 @@
 }
 
 .function-divider {
-  background: var(--grok-line);
+  background: var(--grok-card-border);
 }
 
 /* Result area: denser tiles, no duplicated composer overrides. */

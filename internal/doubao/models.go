@@ -16,8 +16,6 @@ var models = []Model{
 	{ID: "doubao-pro", Name: "Doubao Pro", ModeID: "3", ModelItemKey: "5", AgentMode: 1, ConversationMode: "2", ReasoningEffort: 4},
 }
 
-func Models() []Model { return append([]Model(nil), models...) }
-
 func FindModel(id string) (Model, bool) {
 	return findModel(models, id)
 }

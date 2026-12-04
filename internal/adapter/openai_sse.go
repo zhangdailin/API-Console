@@ -143,7 +143,9 @@ func normalizeOpenAIStopReasonQuoted(quotedStopReason []byte) []byte {
 	}
 }
 
-func normalizeOpenAIStopReason(stopReason string) string {
+// OpenAIFinishReason maps an Anthropic Messages stop_reason to its OpenAI Chat
+// finish_reason counterpart.
+func OpenAIFinishReason(stopReason string) string {
 	switch strings.TrimSpace(stopReason) {
 	case "", "stop", "end_turn":
 		return "stop"
@@ -156,6 +158,10 @@ func normalizeOpenAIStopReason(stopReason string) string {
 	default:
 		return strings.TrimSpace(stopReason)
 	}
+}
+
+func normalizeOpenAIStopReason(stopReason string) string {
+	return OpenAIFinishReason(stopReason)
 }
 
 func extractJSONStringValueAfter(data []byte, marker []byte) ([]byte, bool) {

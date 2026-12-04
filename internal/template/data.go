@@ -20,14 +20,20 @@ type LoginProvider struct {
 	Key        string
 	GroupID    string
 	Label      string
+	SubText    string
 	ButtonID   string
 	ButtonText string
 	StatusID   string
 	LinkID     string
 	LinkTextID string
 	// CodeID shows the device code of a device-authorization flow.
-	CodeID   string
-	HelpText string
+	CodeID        string
+	HelpText      string
+	StepLinkTitle string
+	CopyLinkTitle string
+	OpenLinkText  string
+	StepCodeTitle string
+	CopyCodeText  string
 }
 
 var accountLoginProviders = []LoginProvider{
@@ -54,5 +60,17 @@ var accountLoginProviders = []LoginProvider{
 		ButtonID: "doubaoLoginButton", ButtonText: "显示豆包扫码二维码",
 		StatusID: "doubaoLoginStatus", LinkID: "doubaoLoginLink", LinkTextID: "doubaoLoginLinkText", CodeID: "doubaoLoginCode",
 		HelpText: "使用豆包 App 扫描二维码并在手机确认。二维码、Cookie 与设备身份只保存在服务端；Cookie 不会显示、导入或导出。",
+	},
+	{
+		Key: "warp", GroupID: "warpLoginGroup", Label: "Official Warp browser login",
+		SubText:  "Browser authorization · Credentials saved by the server",
+		ButtonID: "warpLoginButton", ButtonText: "Sign in with Warp",
+		StatusID: "warpLoginStatus", LinkID: "warpLoginLink", LinkTextID: "warpLoginLinkText", CodeID: "warpLoginCode",
+		HelpText:      "Sign in at app.warp.dev or warp.dev. The server saves the authorized account without exposing credentials to this page. Only official browser login is supported; no manual credentials or token import. Quota remains unknown until reported by Warp.",
+		StepLinkTitle: "Open the official page and sign in",
+		CopyLinkTitle: "Copy login link",
+		OpenLinkText:  "Open login link",
+		StepCodeTitle: "Enter the device code if requested",
+		CopyCodeText:  "Copy device code",
 	},
 }

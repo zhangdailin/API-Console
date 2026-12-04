@@ -68,8 +68,8 @@ test('运维总览 is reachable from the sidebar and is the landing tab', () => 
 
   const template = fs.readFileSync(path.join(__dirname, '..', 'internal', 'template', 'template.go'), 'utf8');
   assert.match(template, /tab = "ops"/, 'the default tab is not the operations overview');
-  assert.match(template, /case "ops":/, 'the ops tab is not routed');
-  assert.match(template, /case "logs":/, 'the logs tab is not routed');
+  assert.match(template, /"ops":\s*"page-ops"/, 'the ops tab is not routed');
+  assert.match(template, /"logs":\s*"page-logs"/, 'the logs tab is not routed');
 });
 
 test('the overview follows the live flow stream instead of a refresh countdown', () => {

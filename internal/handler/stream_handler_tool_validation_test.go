@@ -213,7 +213,7 @@ func newToolValidationHandler(t *testing.T) *streamHandler {
 	h := newStreamHandler(
 		&config.Config{},
 		httptest.NewRecorder(),
-		debug.New(false, false),
+		debug.New(false),
 		false, // non-stream mode for easier assertions
 		adapter.FormatAnthropic,
 	)

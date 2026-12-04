@@ -2,7 +2,6 @@ package cline
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"strings"
 	"time"
@@ -10,7 +9,6 @@ import (
 	"orchids-api/internal/channel"
 	"orchids-api/internal/config"
 	"orchids-api/internal/provider"
-	"orchids-api/internal/refreshqueue"
 	"orchids-api/internal/store"
 	"orchids-api/internal/util"
 )
@@ -20,18 +18,14 @@ func init() { provider.Register(spec()) }
 // spec describes the Cline channel to the rest of the gateway.
 func spec() provider.Spec {
 	return provider.Spec{
-		ID:           channel.Cline,
-		NewClient:    newProviderClient,
-		Capabilities: capabilities{},
-		Probe: &provider.Probe{
-			Subject:  "Cline API",
-			Endpoint: DefaultAPIBase,
-			Run: func(ctx context.Context, cfg *config.Config) error {
-				client := NewFromAccount(nil, cfg)
-				defer client.Close()
-				return client.ProbeReachability(ctx)
-			},
+		ID: channel.Cline,
+		NewClient: func(acc *store.Account, cfg *config.Config, s *store.Store) provider.Client {
+			return newClientWithStore(acc, cfg, s)
 		},
+		Capabilities: capabilities{},
+		Probe: provider.NewProbe("Cline API", DefaultAPIBase, func(ctx context.Context, cfg *config.Config) error {
+			return NewFromAccount(nil, cfg).ProbeReachability(ctx)
+		}),
 		Catalog:  catalogPort(),
 		Admin:    adminPort(),
 		Maintain: refreshCatalog,
@@ -47,10 +41,6 @@ func newClientWithStore(acc *store.Account, cfg *config.Config, s *store.Store) 
 		client.SetAccountStore(s)
 	}
 	return client
-}
-
-func newProviderClient(acc *store.Account, cfg *config.Config, s *store.Store) provider.Client {
-	return newClientWithStore(acc, cfg, s)
 }
 
 type capabilities struct{}
@@ -82,7 +72,6 @@ func catalogPort() *provider.Catalog {
 		RequestTimeoutSeconds: 15,
 		Observe: func(ctx context.Context, env provider.Env, acc *store.Account) (provider.Observation, error) {
 			client := newClientWithStore(acc, env.Config, env.Store)
-			defer client.Close()
 			plan, planErr := client.FetchPlan(ctx)
 			if planErr != nil && acc != nil {
 				slog.Warn("Cline catalog plan read failed; keeping the recorded tier", "account_id", acc.ID, "error", planErr)
@@ -108,13 +97,10 @@ func catalogPort() *provider.Catalog {
 			if acc == nil {
 				return nil
 			}
-			rows := catalogRowsForPlan(acc.ClineModelIDs, acc.ClinePlan)
+			rows := provider.DecodeSnapshotRows[catalogSnapshotRow](catalogRowsForPlan(acc.ClineModelIDs, acc.ClinePlan))
 			models := make([]Model, 0, len(rows))
-			for _, raw := range rows {
-				var row catalogSnapshotRow
-				if json.Unmarshal([]byte(raw), &row) == nil {
-					models = append(models, Model{ID: row.ID, Name: row.Name, Provider: row.Provider, BillingTier: row.BillingTier})
-				}
+			for _, row := range rows {
+				models = append(models, Model{ID: row.ID, Name: row.Name, Provider: row.Provider, BillingTier: row.BillingTier})
 			}
 			return CatalogModels(models)
 		},
@@ -162,10 +148,7 @@ func catalogRefreshDue(acc *store.Account, now time.Time) bool {
 	if acc == nil {
 		return false
 	}
-	if len(acc.ClineModelIDs) == 0 || acc.ClineModelsSyncedAt.IsZero() {
-		return true
-	}
-	return now.Sub(acc.ClineModelsSyncedAt) >= provider.HealthRefreshInterval
+	return len(acc.ClineModelIDs) == 0 || provider.RefreshDue(acc.ClineModelsSyncedAt, now)
 }
 
 // refreshCatalog re-reads the model feed and subscription on the same cadence,
@@ -178,9 +161,8 @@ func refreshCatalog(ctx context.Context, env provider.Env, acc *store.Account) {
 	if acc == nil || env.Store == nil || !catalogRefreshDue(acc, time.Now()) {
 		return
 	}
-	if !refreshqueue.WithLease(acc.ID, func() {
+	provider.MaintainUnderLease(acc, "Auto refresh cline catalog: account already refreshing", func() {
 		client := newClientWithStore(acc, env.Config, env.Store)
-		defer client.Close()
 		catalogCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		_ = observeAccount(catalogCtx, client, acc, "account_id", acc.ID,
 			"Auto refresh cline catalog failed; keeping the last snapshot",
@@ -189,7 +171,5 @@ func refreshCatalog(ctx context.Context, env provider.Env, acc *store.Account) {
 		if err := env.Store.UpdateAccount(ctx, acc); err != nil {
 			slog.Warn("Auto refresh cline account: update failed", "account_id", acc.ID, "error", err)
 		}
-	}) {
-		slog.Debug("Auto refresh cline catalog: account already refreshing", "account_id", acc.ID)
-	}
+	})
 }

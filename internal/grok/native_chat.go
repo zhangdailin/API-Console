@@ -389,13 +389,8 @@ func (h *Handler) serveNativeChat(ctx context.Context, w http.ResponseWriter, re
 	h.auditChatOutcome(ctx, sess.acc, req, h.collectBuildChat(w, req, resp.Body))
 }
 
-const (
-	defaultAccountSwitchBudget = 20
-	maxAccountSwitchBudget     = 100
-)
-
 func (h *Handler) retryWithAccountSwitch(ctx context.Context, sess *chatAccountSession, switchPace time.Duration, call func() (*http.Response, error), next func([]int64) (*chatAccountSession, error), rebuild func() error, hardLimit int, allowSwitch func(error) bool) (*http.Response, error) {
-	limit := h.accountSwitchBudget()
+	limit := grokbase.AccountSwitchBudget(h.configSnapshot())
 	if hardLimit > 0 {
 		limit = min(limit, hardLimit)
 	}
@@ -428,17 +423,6 @@ func (h *Handler) retryWithAccountSwitch(ctx context.Context, sess *chatAccountS
 			return nil
 		},
 	})
-}
-
-func (h *Handler) accountSwitchBudget() int {
-	if cfg := h.configSnapshot(); cfg != nil {
-		limit := min(config.MaxAccountSwitches, maxAccountSwitchBudget)
-		if cfg.AccountSwitchCount > 0 {
-			limit = min(limit, cfg.AccountSwitchCount)
-		}
-		return limit
-	}
-	return defaultAccountSwitchBudget
 }
 
 func (h *Handler) collectBuildChat(w http.ResponseWriter, req *chatwire.Request, body io.Reader) (outcome chatOutcome) {

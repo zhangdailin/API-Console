@@ -1,11 +1,23 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"orchids-api/internal/httpserver"
+	"orchids-api/internal/store"
 	"orchids-api/internal/util"
 )
+
+// writeStoreError reports a store lookup or mutation failure, mapping missing
+// rows to HTTP 404 with notFoundMsg.
+func writeStoreError(w http.ResponseWriter, err error, notFoundMsg string) {
+	if errors.Is(err, store.ErrNoRows) || (err != nil && err.Error() == "redis: nil") {
+		http.Error(w, notFoundMsg, http.StatusNotFound)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusInternalServerError)
+}
 
 // JSON writers are shared with inference endpoints through internal/util.
 

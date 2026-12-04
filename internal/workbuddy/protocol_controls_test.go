@@ -70,7 +70,6 @@ func TestDefaultOutputBudgetUsesSelectedAccountCatalog(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c := NewFromAccount(&store.Account{WorkBuddyModelIDs: tt.rows}, nil)
-			defer c.Close()
 			raw, err := c.buildBody(upstream.UpstreamRequest{Model: tt.model})
 			testutil.NoError(t, err)
 			var body map[string]any
@@ -93,7 +92,6 @@ func TestConcurrentRequestsUseTheirOwnModelBudget(t *testing.T) {
 		`{"id":"first","max_output_tokens":128000}`,
 		`{"id":"second","max_output_tokens":4096}`,
 	}}, nil)
-	t.Cleanup(c.Close)
 	for model, want := range map[string]int{"first": 128000, "second": 4096} {
 		t.Run(model, func(t *testing.T) {
 			t.Parallel()

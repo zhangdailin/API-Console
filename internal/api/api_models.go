@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -66,11 +65,7 @@ func (a *API) HandleModels(w http.ResponseWriter, r *http.Request) {
 // is a 404 whether the store says so with its sentinel or with the driver's own
 // nil reply; anything else is the store's text.
 func writeModelStoreError(w http.ResponseWriter, err error) {
-	if errors.Is(err, store.ErrNoRows) || err.Error() == "redis: nil" {
-		http.Error(w, "Model not found", http.StatusNotFound)
-		return
-	}
-	http.Error(w, err.Error(), http.StatusInternalServerError)
+	writeStoreError(w, err, "Model not found")
 }
 
 func (a *API) HandleModelByID(w http.ResponseWriter, r *http.Request) {

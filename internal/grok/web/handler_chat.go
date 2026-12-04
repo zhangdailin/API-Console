@@ -214,8 +214,7 @@ func (h *Handler) HandleChatCompletions(w http.ResponseWriter, r *http.Request) 
 	req.StartedAt = time.Now()
 	req.SourceOperation, _ = r.Context().Value(chatSourceOperationKey{}).(string)
 	verboseDiagnostics := logutil.VerboseDiagnosticsEnabled()
-	debugLogSSE := h != nil && h.configSnapshot() != nil && h.configSnapshot().DebugLogSSE
-	logger := debug.NewForContext(r.Context(), verboseDiagnostics, verboseDiagnostics && debugLogSSE)
+	logger := debug.NewForContext(r.Context(), verboseDiagnostics)
 	defer logger.Close()
 	logger.LogIncomingRequest(req)
 	req.Model = normalizeModelID(req.Model)
@@ -255,10 +254,6 @@ func (h *Handler) HandleChatCompletions(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		httpserver.WriteError(w, http.StatusBadRequest, grokbase.ModelValidationMessage(req.Model, err))
-		return
-	}
-	if !spec.SupportsConversation() {
-		httpserver.WriteError(w, http.StatusBadRequest, fmt.Sprintf("model %s does not support chat completions", req.Model))
 		return
 	}
 

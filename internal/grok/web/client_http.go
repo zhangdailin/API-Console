@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"math/rand"
 	"net/http"
@@ -25,24 +26,43 @@ func parseUpstreamStatus(err error) int {
 	if err == nil {
 		return 0
 	}
+	if carrier, ok := errors.AsType[interface {
+		error
+		AttemptFailure() (grokbase.UpstreamFailure, bool)
+	}](err); ok {
+		if failure, has := carrier.AttemptFailure(); has && failure.Status > 0 {
+			return failure.Status
+		}
+	}
 	raw := err.Error()
-	_, after, ok := strings.Cut(raw, "status=")
-	if !ok {
-		return 0
+	for offset := 0; offset < len(raw); {
+		idx := strings.Index(raw[offset:], "status=")
+		if idx < 0 {
+			return 0
+		}
+		pos := offset + idx
+		offset = pos + len("status=")
+		if pos > 0 {
+			prev := raw[pos-1]
+			if prev == '_' || (prev >= 'a' && prev <= 'z') || (prev >= 'A' && prev <= 'Z') || (prev >= '0' && prev <= '9') {
+				continue
+			}
+		}
+		rest := raw[offset:]
+		n := 0
+		for n < len(rest) && rest[n] >= '0' && rest[n] <= '9' {
+			n++
+		}
+		if n == 0 {
+			continue
+		}
+		code, convErr := strconv.Atoi(rest[:n])
+		if convErr != nil {
+			continue
+		}
+		return code
 	}
-	rest := after
-	n := 0
-	for n < len(rest) && rest[n] >= '0' && rest[n] <= '9' {
-		n++
-	}
-	if n == 0 {
-		return 0
-	}
-	code, convErr := strconv.Atoi(rest[:n])
-	if convErr != nil {
-		return 0
-	}
-	return code
+	return 0
 }
 
 func backoffDelay(baseDelay, retry429Delay, lastDelay time.Duration, attempt int, status int, retryAfter time.Duration) time.Duration {
@@ -99,7 +119,7 @@ func appChatRateLimitRequest(body []byte, headers http.Header) (token, model str
 	}
 	var payload map[string]any
 	if json.Unmarshal(body, &payload) == nil {
-		model = firstNonEmpty(chatwire.ParseLooseStringAny(payload["modelName"]), chatwire.ParseLooseStringAny(payload["model"]))
+		model = util.FirstNonEmpty(chatwire.ParseLooseStringAny(payload["modelName"]), chatwire.ParseLooseStringAny(payload["model"]))
 	}
 	return token, model
 }

@@ -28,7 +28,7 @@ func (r *headerCountingRecorder) WriteHeader(code int) {
 func newNonStreamHandler(t *testing.T, waited time.Duration) (*streamHandler, *headerCountingRecorder) {
 	t.Helper()
 	rec := &headerCountingRecorder{flushRecorder: newFlushRecorder()}
-	sh := newStreamHandler(&config.Config{}, rec, debug.New(false, false), false, adapter.FormatAnthropic)
+	sh := newStreamHandler(&config.Config{}, rec, debug.New(false), false, adapter.FormatAnthropic)
 	t.Cleanup(sh.release)
 	sh.pendingModel = "qwen3.8-flash"
 	sh.nonStreamKeepAlive = true

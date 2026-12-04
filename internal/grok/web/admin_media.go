@@ -113,7 +113,7 @@ func (h *Handler) HandleAdminMediaImages(w http.ResponseWriter, r *http.Request)
 		httpserver.WriteError(w, http.StatusInternalServerError, "failed to list images")
 		return
 	}
-	query := strings.ToLower(strings.TrimSpace(firstNonEmpty(r.URL.Query().Get("search"), r.URL.Query().Get("q"))))
+	query := strings.ToLower(strings.TrimSpace(util.FirstNonEmpty(r.URL.Query().Get("search"), r.URL.Query().Get("q"))))
 	filtered := make([]cacheEntry, 0, len(entries))
 	for _, entry := range entries {
 		if containsFold(entry.Name, query) {
@@ -236,7 +236,7 @@ func (h *Handler) listAdminVideoJobs(r *http.Request) ([]adminVideoJob, error) {
 	if err != nil {
 		return nil, err
 	}
-	query := strings.ToLower(strings.TrimSpace(firstNonEmpty(r.URL.Query().Get("search"), r.URL.Query().Get("q"))))
+	query := strings.ToLower(strings.TrimSpace(util.FirstNonEmpty(r.URL.Query().Get("search"), r.URL.Query().Get("q"))))
 	status := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
 	out := make([]adminVideoJob, 0, len(jobs))
 	for _, job := range jobs {

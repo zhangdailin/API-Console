@@ -311,13 +311,13 @@ func (h *streamHandler) ensureBlock(blockType string) int {
 		internalIdx := len(h.contentBlocks) - 1
 		h.activeThinkingBlockIndex = internalIdx
 		h.activeThinkingSSEIndex = sseIdx
-		h.thinkingBlockBuilders = growBuilderSlots(h.thinkingBlockBuilders, internalIdx)
+		h.thinkingBlockBuilders = growSlots(h.thinkingBlockBuilders, internalIdx)
 		h.thinkingBlockBuilders[internalIdx] = perf.AcquireStringBuilder()
-		h.thinkingBlockSigs = growSigSlots(h.thinkingBlockSigs, internalIdx)
+		h.thinkingBlockSigs = growSlots(h.thinkingBlockSigs, internalIdx)
 		h.thinkingBlockSigs[internalIdx] = signature
 
-		raw, err := appendSSEContentBlockStartThinking(h.ssePayloadScratch[:0], sseIdx, signature)
-		h.writeEncodedSSELocked("content_block_start", raw, err, false)
+		raw := appendSSEContentBlockStartThinking(h.ssePayloadScratch[:0], sseIdx, signature)
+		h.writeEncodedSSELocked("content_block_start", raw, false)
 	case "text":
 		h.contentBlocks = append(h.contentBlocks, map[string]any{
 			"type": "text",
@@ -325,7 +325,7 @@ func (h *streamHandler) ensureBlock(blockType string) int {
 		internalIdx := len(h.contentBlocks) - 1
 		h.activeTextBlockIndex = internalIdx
 		h.activeTextSSEIndex = sseIdx
-		h.textBlockBuilders = growBuilderSlots(h.textBlockBuilders, internalIdx)
+		h.textBlockBuilders = growSlots(h.textBlockBuilders, internalIdx)
 		h.textBlockBuilders[internalIdx] = perf.AcquireStringBuilder()
 
 		h.writeSSEContentBlockStartTextLocked(sseIdx)
@@ -362,15 +362,7 @@ func (h *streamHandler) popActiveBlockStopDataLocked() ([]byte, bool) {
 	}
 
 	h.activeBlockType = ""
-
-	stopData, err := marshalSSEContentBlockStopBytes(sseIdx)
-	if err != nil {
-		slog.Error("Failed to marshal content_block_stop", "error", err)
-	}
-	if err != nil {
-		return nil, false
-	}
-	return stopData, true
+	return appendSSEContentBlockStop(make([]byte, 0, 48), sseIdx), true
 }
 
 func (h *streamHandler) closeActiveBlockLocked() {

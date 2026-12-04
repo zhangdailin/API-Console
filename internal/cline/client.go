@@ -13,6 +13,7 @@ import (
 	"orchids-api/internal/config"
 	"orchids-api/internal/debug"
 	"orchids-api/internal/httpclient"
+	"orchids-api/internal/provider"
 	"orchids-api/internal/refreshqueue"
 	"orchids-api/internal/store"
 	"orchids-api/internal/upstream"
@@ -79,7 +80,7 @@ func NewFromAccount(acc *store.Account, cfg *config.Config) *Client {
 		workOSAuthorizeURL: DefaultWorkOSAuthorizeURL,
 		workOSTokenURL:     DefaultWorkOSAuthenticateURL,
 		workOSClientID:     DefaultWorkOSClientID,
-		control:            httpclient.GetSharedHTTPClient(proxyKey, authRequestTimeout, proxyFunc),
+		control:            httpclient.GetSharedHTTPClientWithLimits(proxyKey, authRequestTimeout, proxyFunc, false, cfg),
 		stream:             httpclient.GetSharedHTTPClientWithLimits(proxyKey+"|cline-chat", 0, proxyFunc, cfg != nil && cfg.ClineHTTP2Enabled, cfg),
 		requestTimeout:     timeout,
 		streamIdle:         config.SharedStreamIdleTimeout,
@@ -110,10 +111,6 @@ func (c *Client) SetAccountStore(s AccountUpdater) {
 	c.accountStore = s
 	c.stateMu.Unlock()
 }
-
-// Close satisfies the shared upstream client lifecycle. The HTTP transports are
-// process-wide, so a client owns no resources to close.
-func (c *Client) Close() {}
 
 // currentCredentials returns the live credential snapshot.
 func (c *Client) currentCredentials() Credentials {
@@ -302,7 +299,7 @@ func (c *Client) SendRequestWithPayload(ctx context.Context, req upstream.Upstre
 	if logger != nil && !logger.Capturing() {
 		logger.LogUpstreamRequest(url, map[string]string{"provider": "cline", "model": model}, payload.body)
 	}
-	return c.runChat(upstream.WithToolDeltas(ctx, req.StreamToolDeltas), url, payload, creds, onMessage)
+	return c.runChat(ctx, url, payload, creds, req.StreamToolDeltas, onMessage)
 }
 
 // runChat performs one upstream call. Two failures get exactly one local replay
@@ -311,7 +308,7 @@ func (c *Client) SendRequestWithPayload(ctx context.Context, req upstream.Upstre
 // (see repairKind). All other retry budgeting belongs to the shared handler so an
 // account switch and a provider-local replay cannot both consume capacity for
 // the same logical attempt.
-func (c *Client) runChat(ctx context.Context, url string, payload chatPayload, creds Credentials, onMessage func(upstream.SSEMessage)) error {
+func (c *Client) runChat(ctx context.Context, url string, payload chatPayload, creds Credentials, streamToolDeltas bool, onMessage func(upstream.SSEMessage)) error {
 	emitted := false
 	emit := func(msg upstream.SSEMessage) {
 		emitted = true
@@ -327,7 +324,7 @@ func (c *Client) runChat(ctx context.Context, url string, payload chatPayload, c
 			attemptCredentials = current
 		}
 		upstream.NoteUpstreamCall(ctx, url, payload.sentModel)
-		result, err := c.attemptChat(ctx, url, payload, attemptCredentials, emit)
+		result, err := c.attemptChat(ctx, url, payload, attemptCredentials, streamToolDeltas, emit)
 		upstream.NoteServedModelWithSource(ctx, result.Model, "chat.model")
 		upstream.NoteServedProvider(ctx, result.Provider, result.ProviderAttempts)
 		if err == nil {
@@ -370,7 +367,7 @@ func (c *Client) runChat(ctx context.Context, url string, payload chatPayload, c
 }
 
 // attemptChat performs one upstream attempt and consumes its stream.
-func (c *Client) attemptChat(ctx context.Context, url string, payload chatPayload, creds Credentials, emit func(upstream.SSEMessage)) (result streamResult, attemptErr error) {
+func (c *Client) attemptChat(ctx context.Context, url string, payload chatPayload, creds Credentials, streamToolDeltas bool, emit func(upstream.SSEMessage)) (result streamResult, attemptErr error) {
 	body := payload.body
 	reqCtx, cancel := util.WithAttemptTimeout(ctx, c.requestTimeout)
 	defer cancel()
@@ -420,7 +417,7 @@ func (c *Client) attemptChat(ctx context.Context, url string, payload chatPayloa
 		if emit != nil {
 			emit(m)
 		}
-	}, upstream.ToolDeltasEnabled(ctx))
+	}, streamToolDeltas)
 }
 
 // ProbeReachability verifies that this process can actually reach the Cline API.
@@ -503,10 +500,12 @@ func (c *Client) resolveModel(req upstream.UpstreamRequest) (string, error) {
 	c.stateMu.RLock()
 	ids := c.accountIDsLocked()
 	c.stateMu.RUnlock()
+	rows := provider.DecodeSnapshotRows[catalogSnapshotRow](ids)
 	if requested != "" {
-		for _, row := range ids {
-			if strings.EqualFold(catalogID(row), requested) {
-				return catalogID(row), nil
+		for _, row := range rows {
+			id := strings.TrimSpace(row.ID)
+			if strings.EqualFold(id, requested) {
+				return id, nil
 			}
 		}
 		if len(ids) == 0 {
@@ -514,8 +513,8 @@ func (c *Client) resolveModel(req upstream.UpstreamRequest) (string, error) {
 		}
 		return "", fmt.Errorf("cline model %q is not in this account's catalog", requested)
 	}
-	for _, id := range ids {
-		if trimmed := strings.TrimSpace(catalogID(id)); trimmed != "" {
+	for _, row := range rows {
+		if trimmed := strings.TrimSpace(row.ID); trimmed != "" {
 			return trimmed, nil
 		}
 	}

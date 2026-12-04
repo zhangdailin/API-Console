@@ -1,21 +1,10 @@
 package upstream
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"orchids-api/internal/util"
 )
-
-type toolDeltasKey struct{}
-
-func WithToolDeltas(ctx context.Context, enabled bool) context.Context {
-	return context.WithValue(ctx, toolDeltasKey{}, enabled)
-}
-func ToolDeltasEnabled(ctx context.Context) bool {
-	enabled, _ := ctx.Value(toolDeltasKey{}).(bool)
-	return enabled
-}
 
 // EmitToolDelta waits for stable identity before publishing accumulated arguments.
 // write_stdin remains buffered because Cline may repair its control characters.

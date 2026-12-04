@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 
 	"orchids-api/internal/api"
-	"orchids-api/internal/auth"
 	"orchids-api/internal/buildinfo"
 	"orchids-api/internal/channel"
 	"orchids-api/internal/config"
@@ -244,10 +243,6 @@ func registerRoutes(
 	mux.HandleFunc("/api/journal/diagnostics", sessionAuth(apiHandler.HandleJournalDiagnostics))
 	mux.HandleFunc("/api/journal/diagnostics/settings", sessionAuth(apiHandler.HandleDiagnosticSettings))
 
-	// --- Static assets ---
-	staticRootHandler := web.StaticHandler()
-	mux.Handle("/static/", http.StripPrefix("/static/", staticRootHandler))
-
 	// The public Grok conversation page was retired. Root traffic now enters the
 	// authenticated admin UI; the old public/chat/media aliases are intentionally
 	// left unregistered and therefore return 404.
@@ -260,7 +255,7 @@ func registerRoutes(
 	})
 
 	// --- Admin Web UI ---
-	registerAdminUI(mux, cfg, currentConfig, s, staticRootHandler, tmplRenderer)
+	registerAdminUI(mux, cfg, currentConfig, web.StaticHandler(), tmplRenderer)
 
 	// --- Health, metrics, pprof ---
 	// /health reports every registered provider. The set comes from the channel
@@ -292,7 +287,7 @@ func registerRoutes(
 	return updater
 }
 
-func registerAdminUI(mux *http.ServeMux, cfg *config.Config, currentConfig func() *config.Config, s *store.Store, staticRootHandler http.Handler, tmplRenderer *template.Renderer) {
+func registerAdminUI(mux *http.ServeMux, cfg *config.Config, currentConfig func() *config.Config, staticRootHandler http.Handler, tmplRenderer *template.Renderer) {
 	staticHandler := http.StripPrefix(cfg.AdminPath, staticRootHandler)
 	currentUIConfig := func() *config.Config {
 		current := currentConfig().Clone()
@@ -304,17 +299,10 @@ func registerAdminUI(mux *http.ServeMux, cfg *config.Config, currentConfig func(
 	}
 
 	isAdminAuthenticated := func(r *http.Request) bool {
-		cookie, err := r.Cookie("session_token")
-		authenticated := err == nil && auth.ValidateSessionToken(cookie.Value)
-		if authenticated {
-			return true
-		}
-		adminToken := currentConfig().AdminToken
-		authHeader := r.Header.Get("Authorization")
-		return adminToken != "" && (authHeader == "Bearer "+adminToken || authHeader == adminToken || r.Header.Get("X-Admin-Token") == adminToken)
+		return middleware.IsAdminSessionOrTokenAuthenticated(r, currentConfig().AdminToken)
 	}
 	renderAdminIndex := func(w http.ResponseWriter, r *http.Request) {
-		if err := tmplRenderer.RenderIndex(w, r, currentUIConfig(), s); err != nil {
+		if err := tmplRenderer.RenderIndex(w, r, currentUIConfig()); err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		}
 	}
@@ -363,7 +351,7 @@ func registerAdminUI(mux *http.ServeMux, cfg *config.Config, currentConfig func(
 			http.Redirect(w, r, cfg.AdminPath+"/login.html", http.StatusFound)
 			return
 		}
-		if r.URL.Path == cfg.AdminPath+"/" || r.URL.Path == cfg.AdminPath {
+		if r.URL.Path == cfg.AdminPath+"/" {
 			renderAdminIndex(w, r)
 			return
 		}

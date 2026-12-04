@@ -1,7 +1,7 @@
 package workbuddy
 
 import (
-	"encoding/json"
+	"orchids-api/internal/provider"
 	"strings"
 )
 
@@ -43,9 +43,8 @@ func IsFreeModelInCatalog(ids []string, modelID string) bool {
 	if modelID == "" {
 		return false
 	}
-	for _, raw := range ids {
-		var row catalogSnapshotRow
-		if json.Unmarshal([]byte(raw), &row) != nil || !strings.EqualFold(strings.TrimSpace(row.ID), modelID) {
+	for _, row := range provider.DecodeSnapshotRows[catalogSnapshotRow](ids) {
+		if !strings.EqualFold(strings.TrimSpace(row.ID), modelID) {
 			continue
 		}
 		zero, known := zeroCredits(row.Credits)

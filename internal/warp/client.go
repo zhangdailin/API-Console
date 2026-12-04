@@ -22,11 +22,12 @@ import (
 	"orchids-api/internal/httpclient"
 	"orchids-api/internal/store"
 	"orchids-api/internal/upstream"
+	"orchids-api/internal/warpproto"
 )
 
 const (
 	DefaultBaseURL = "https://app.warp.dev"
-	clientVersion  = "v0.2026.08.19.08.15.stable_01"
+	clientVersion  = warpproto.ClientVersion
 )
 
 var (
@@ -94,15 +95,7 @@ func (c *Client) request(ctx context.Context, endpoint, contentType string, body
 	if err != nil {
 		return nil, errTransport
 	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Warp-Client-ID", "warp-app")
-	req.Header.Set("X-Warp-OS-Category", "Linux")
-	req.Header.Set("X-Warp-OS-Name", "Linux")
-	req.Header.Set("User-Agent", "")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	warpproto.ApplyClientHeaders(req.Header, contentType, token)
 	if contentType == "application/x-protobuf" {
 		req.Header.Set("Accept", "text/event-stream")
 		req.Header.Set("Accept-Encoding", "identity")

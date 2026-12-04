@@ -88,13 +88,13 @@ func writeGrokUpstreamError(w http.ResponseWriter, err error) {
 		return
 	}
 	if isFreeUsageExhaustedError(err) {
-		if retryAfter := upstreamRetryAfterSeconds(err); retryAfter > 0 {
+		if retryAfter := grokbase.UpstreamRetryAfterSeconds(err); retryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 		}
 		writeGrokErrorCode(w, http.StatusTooManyRequests, "free_usage_exhausted", grokFreeUsageExhaustedMessage)
 		return
 	}
-	grokbase.WritePublicUpstreamError(w, err, upstreamRetryAfterSeconds(err), nil)
+	grokbase.WritePublicUpstreamError(w, err, grokbase.UpstreamRetryAfterSeconds(err), nil)
 }
 
 func isUpstreamFailure(err error) bool {
@@ -105,15 +105,4 @@ func isUpstreamFailure(err error) bool {
 		return true
 	}
 	return grokbase.IsUpstreamTransportFailure(err)
-}
-
-// upstreamRetryAfterSeconds reads the backoff an upstream asked for. The typed
-// upstream error keeps a sanitized header copy, and the rate-limit classifiers
-// already understand both the header and the body forms.
-func upstreamRetryAfterSeconds(err error) int {
-	var typed *grokUpstreamError
-	if !errors.As(err, &typed) {
-		return 0
-	}
-	return grokbase.RetryAfterSeconds(typed.header)
 }

@@ -5,9 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"orchids-api/internal/grok/grokbase"
-	"orchids-api/internal/grok/ratelimit"
-	"orchids-api/internal/util"
-	"time"
 )
 
 // Only this structured rejection proves that the request was refused before
@@ -15,10 +12,10 @@ import (
 // that replaying a hosted tool request is safe.
 func isFreeUsageExhaustedError(err error) bool {
 	var upstream *grokUpstreamError
-	if !errors.As(err, &upstream) || upstream == nil || upstream.status != http.StatusTooManyRequests {
+	if !errors.As(err, &upstream) || upstream == nil || upstream.Status != http.StatusTooManyRequests {
 		return false
 	}
-	return hasFreeUsageExhaustionCode([]byte(upstream.body))
+	return hasFreeUsageExhaustionCode([]byte(upstream.Body))
 }
 
 func hasFreeUsageExhaustionCode(body []byte) bool {
@@ -38,54 +35,19 @@ func hasFreeUsageExhaustionCode(body []byte) bool {
 	return json.Unmarshal(rejection.Error, &nested) == nil && nested.Code == "subscription:free-usage-exhausted"
 }
 
-// grokUpstreamError is a typed Grok upstream failure that preserves the HTTP
-// status, a sanitized copy of the response headers, and a bounded body so
-// callers can classify upstream/account-block without re-parsing
-// err.Error() text. Error() renders status and body for internal diagnostics and
-// the shared account-policy classifier.
-type grokUpstreamError struct {
-	status int
-	header http.Header
-	body   string
-	prefix string // e.g. "grok cli upstream"; defaults to "grok upstream"
-}
-
-func (e *grokUpstreamError) Error() string {
-	prefix := e.prefix
-	prefix = util.FirstNonEmptyUntrimmed(prefix, "grok upstream")
-	return grokbase.UpstreamErrorText(prefix, e.status, e.body)
-}
-
-func (e *grokUpstreamError) RetryAfter() time.Duration {
-	if e == nil || e.header == nil {
-		return 0
-	}
-	return ratelimit.ParseRetryAfter(e.header.Get("Retry-After"), time.Now())
-}
-
-func (e *grokUpstreamError) AttemptFailure() (grokbase.UpstreamFailure, bool) {
-	if e == nil {
-		return grokbase.UpstreamFailure{}, false
-	}
-	return grokbase.UpstreamFailure{Status: e.status, Header: e.header, Body: e.body}, true
-}
+type grokUpstreamError = grokbase.UpstreamError
 
 // newCLIUpstreamError builds a typed error with a sanitized header copy, a
 // bounded body, and a CLI-prefixed message.
 func newCLIUpstreamError(status int, header http.Header, body []byte) error {
-	return &grokUpstreamError{
-		status: status,
-		header: grokbase.SanitizeUpstreamHeader(header),
-		body:   grokbase.BoundedUpstreamBody(body),
-		prefix: "grok cli upstream",
-	}
+	return grokbase.NewUpstreamError("grok cli upstream", status, header, body)
 }
 
 // upstreamStatus reads HTTP evidence from typed failures, including OAuth
 // failures and wrapped synthetic cooldowns. Local prose carries no status.
 func upstreamStatus(err error) int {
 	if upstream, ok := errors.AsType[*grokUpstreamError](err); ok {
-		return upstream.status
+		return upstream.Status
 	}
 	if oauth, ok := errors.AsType[*cliOAuthError](err); ok {
 		return oauth.status

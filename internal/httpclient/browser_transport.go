@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"orchids-api/internal/config"
-	"strconv"
 	"strings"
 	"time"
 
@@ -67,26 +66,12 @@ var browserHTTPClientCache = clientPool{clients: make(map[string]*http.Client)}
 // A zero headerTimeout leaves header waiting bounded by the HTTP total
 // deadline. Keep it in the cache key so custom long-lived inference clients
 // cannot inherit another caller's shorter HTTP/1 header deadline.
-func GetSharedBrowserHTTPClientWithHeaderTimeout(proxyKey string, timeout, headerTimeout time.Duration, proxyFunc func(*http.Request) (*url.URL, error)) *http.Client {
-	return getSharedBrowserHTTPClient(proxyKey, timeout, headerTimeout, proxyFunc, "")
-}
-
 func GetSharedBrowserHTTPClientWithLimits(proxyKey string, timeout, headerTimeout time.Duration, proxyFunc func(*http.Request) (*url.URL, error), cfg *config.Config) *http.Client {
-	return getSharedBrowserHTTPClient(proxyKey, timeout, headerTimeout, proxyFunc, "", cfg)
-}
-
-func getSharedBrowserHTTPClient(proxyKey string, timeout, headerTimeout time.Duration, proxyFunc func(*http.Request) (*url.URL, error), userAgent string, configs ...*config.Config) *http.Client {
 	if proxyKey == "" {
 		proxyKey = "direct"
 	}
-	hello := utlsProfileForUserAgent(userAgent)
-	cacheKey := "browser|" + sharedHTTPClientCacheKey(proxyKey, timeout) + fmt.Sprintf("|headers=%d|hello=%s", headerTimeout, hello.Version)
-	var cfg *config.Config
-	if len(configs) > 0 {
-		cfg = configs[0]
-	}
 	maxConns, maxIdle := HTTPPoolLimits(cfg)
-	cacheKey += fmt.Sprintf("|connections=%d|idle=%d", maxConns, maxIdle)
+	cacheKey := fmt.Sprintf("browser|%s|headers=%d|connections=%d|idle=%d", sharedHTTPClientCacheKey(proxyKey, timeout), headerTimeout, maxConns, maxIdle)
 
 	browserHTTPClientCache.mu.RLock()
 	client, ok := browserHTTPClientCache.clients[cacheKey]
@@ -107,7 +92,7 @@ func getSharedBrowserHTTPClient(proxyKey string, timeout, headerTimeout time.Dur
 		// Bound admission as well as sockets. Cold HTTP/2 connections do not
 		// know the peer stream limit until SETTINGS arrives.
 		requests: &h2ConnectionLimits{max: maxConns},
-		hello:    hello,
+		hello:    utls.HelloChrome_Auto,
 		http1: &http.Transport{
 			Proxy:                 proxyFunc,
 			DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -134,7 +119,7 @@ func getSharedBrowserHTTPClient(proxyKey string, timeout, headerTimeout time.Dur
 				if err != nil {
 					return nil, err
 				}
-				conn, err := dialUTLSHTTP2ContextWithHello(ctx, network, addr, cfg, proxyFunc, hello)
+				conn, err := dialUTLSHTTP2ContextWithHello(ctx, network, addr, cfg, proxyFunc, utls.HelloChrome_Auto)
 				if err != nil {
 					release()
 					return nil, err
@@ -345,60 +330,4 @@ func writeHTTPConnect(ctx context.Context, conn net.Conn, target string, proxyUR
 		return fmt.Errorf("proxy CONNECT failed: %s", resp.Status)
 	}
 	return nil
-}
-
-// utlsProfileForUserAgent picks the TLS ClientHello whose Chrome version is
-// closest to (but never newer than) the version the User-Agent claims. A UA
-// that does not name a Chrome version keeps the library default.
-//
-// The available profiles are the ones this utls release ships; a UA claiming a
-// newer Chrome than any profile gets the newest profile, which is the closest
-// honest approximation.
-func utlsProfileForUserAgent(userAgent string) utls.ClientHelloID {
-	major := chromeMajorFromUserAgent(userAgent)
-	if major <= 0 {
-		return utls.HelloChrome_Auto
-	}
-	// This utls release ships three Chrome profiles. A UA claiming a newer
-	// version than any profile gets the newest one (the closest honest
-	// approximation); an older claim gets the oldest, rather than the default
-	// which would advertise the newest Chrome.
-	profiles := [...]struct {
-		major int
-		id    utls.ClientHelloID
-	}{
-		{133, utls.HelloChrome_133},
-		{131, utls.HelloChrome_131},
-		{120, utls.HelloChrome_120},
-	}
-	best := profiles[len(profiles)-1].id
-	for _, profile := range profiles {
-		if profile.major <= major {
-			best = profile.id
-			break
-		}
-	}
-	return best
-}
-
-// chromeMajorFromUserAgent extracts the major version from a Chrome UA.
-func chromeMajorFromUserAgent(userAgent string) int {
-	marker := "Chrome/"
-	_, after, ok := strings.Cut(userAgent, marker)
-	if !ok {
-		return 0
-	}
-	rest := after
-	end := 0
-	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
-		end++
-	}
-	if end == 0 {
-		return 0
-	}
-	major, err := strconv.Atoi(rest[:end])
-	if err != nil {
-		return 0
-	}
-	return major
 }

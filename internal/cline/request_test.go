@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 
 	"orchids-api/internal/prompt"
+	"orchids-api/internal/provider"
 	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
 	"orchids-api/internal/util"
@@ -340,8 +341,10 @@ func TestCatalogSnapshotRoundTripsTheObservedFeed(t *testing.T) {
 	models := []Model{{ID: "x-ai/grok-4.1-fast", Name: "Grok 4.1 Fast", Provider: "x-ai", RequiresStream: true}}
 	rows := CatalogSnapshot(models)
 	testutil.Equal(t, len(rows), 1)
-	testutil.CheckEqual(t, catalogID(rows[0]), "x-ai/grok-4.1-fast")
-	testutil.CheckEqual(t, catalogID("openai/gpt-5"), "")
+	decodedRows := provider.DecodeSnapshotRows[Model](rows)
+	testutil.Equal(t, len(decodedRows), 1)
+	testutil.CheckEqual(t, decodedRows[0].ID, "x-ai/grok-4.1-fast")
+	testutil.Equal(t, len(provider.DecodeSnapshotRows[Model]([]string{"openai/gpt-5"})), 0)
 	// The snapshot is JSON rows, so the identifier has to survive the encoding.
 	var decoded map[string]any
 	testutil.NoError(t, json.Unmarshal([]byte(rows[0]), &decoded), "row is not JSON: %v")

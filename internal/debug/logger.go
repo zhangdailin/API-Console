@@ -24,19 +24,18 @@ var debugLoggerCreateCount atomic.Uint64
 
 // Logger records debug logs for one request.
 type Logger struct {
-	capture    *Capture
-	attempt    *UpstreamAttempt
-	enabled    bool
-	sseEnabled bool
-	dir        string
-	outFile    *os.File
-	outBytes   int64
-	mu         sync.Mutex
-	startTime  time.Time
+	capture   *Capture
+	attempt   *UpstreamAttempt
+	enabled   bool
+	dir       string
+	outFile   *os.File
+	outBytes  int64
+	mu        sync.Mutex
+	startTime time.Time
 }
 
 // New creates a new debug logger.
-func New(enabled bool, sseEnabled bool) *Logger {
+func New(enabled bool) *Logger {
 	if !enabled {
 		return &Logger{enabled: false}
 	}
@@ -57,10 +56,9 @@ func New(enabled bool, sseEnabled bool) *Logger {
 	}
 
 	return &Logger{
-		enabled:    true,
-		sseEnabled: sseEnabled,
-		dir:        dir,
-		startTime:  time.Now(),
+		enabled:   true,
+		dir:       dir,
+		startTime: time.Now(),
 	}
 }
 
@@ -210,7 +208,7 @@ func (l *Logger) LogOutputSSEJSON(event string, value any) {
 	}
 }
 
-func (l *Logger) outputSSEEnabled() bool { return l != nil && l.enabled && l.sseEnabled }
+func (l *Logger) outputSSEEnabled() bool { return l != nil && l.enabled }
 
 func (l *Logger) logOutputSSE(event string, data string) {
 	elapsed := time.Since(l.startTime).Milliseconds()

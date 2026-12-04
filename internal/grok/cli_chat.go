@@ -145,9 +145,8 @@ func (h *Handler) openCLIAccountSession(ctx context.Context, excludeIDs []int64,
 		return h.openCLIAccountSession(ctx, append(excludeIDs, acc.ID), modelID)
 	}
 	return &chatAccountSession{
-		acc:            acc,
-		token:          token,
-		poolCandidates: nil,
-		release:        release,
+		acc:     acc,
+		token:   token,
+		release: release,
 	}, nil
 }

@@ -36,7 +36,7 @@ func (h *Handler) HandleCountTokens(w http.ResponseWriter, r *http.Request) {
 	if cfg == nil {
 		cfg = &config.Config{}
 	}
-	logger := debug.NewForContext(r.Context(), cfg.DebugEnabled, cfg.DebugLogSSE)
+	logger := debug.NewForContext(r.Context(), cfg.DebugEnabled)
 	defer logger.Close()
 	logger.LogIncomingRequest(req)
 

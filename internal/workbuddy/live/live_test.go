@@ -47,7 +47,6 @@ func liveClient(t *testing.T) *workbuddy.Client {
 
 func TestLive_FetchModels(t *testing.T) {
 	client := liveClient(t)
-	defer client.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -77,7 +76,6 @@ func TestLive_FetchModels(t *testing.T) {
 
 func TestLive_ChatStream(t *testing.T) {
 	client := liveClient(t)
-	defer client.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
@@ -116,7 +114,6 @@ func TestLive_ChatStream(t *testing.T) {
 
 func TestLive_ToolCall(t *testing.T) {
 	client := liveClient(t)
-	defer client.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()

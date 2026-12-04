@@ -17,7 +17,7 @@ func TestCaptureRoundTripAndRetention(t *testing.T) {
 	defer client.Close()
 	store := NewDiagnosticStore(client, "test:")
 	ctx, capture := WithCapture(context.Background(), "request/../1")
-	logger := NewForContext(ctx, false, false)
+	logger := NewForContext(ctx, false)
 	logger.LogIncomingRequest(map[string]any{"model": "test", "api_key": "sensitive-key", "max_tokens": 100})
 	logger.LogUpstreamRequest("https://upstream.test", map[string]string{"Authorization": "Bearer a-secret"}, []byte(`{"messages":[{"content":"hello"}]}`))
 	raw := `data: {"text":"hello","access_token":"super-secret"}` + "\n"
@@ -45,7 +45,7 @@ func TestCaptureRoundTripAndRetention(t *testing.T) {
 func TestCaptureLongSectionAndRawJSON(t *testing.T) {
 	ctx, c := WithCapture(context.Background(), "bounded")
 	defer c.Close()
-	logger := NewForContext(ctx, false, false)
+	logger := NewForContext(ctx, false)
 	logger.LogUpstreamRequest("https://example.test", nil, []byte(`{"messages":["human-readable"]}`))
 	c.Append("4_upstream_sse.jsonl", strings.Repeat("x", maxCaptureBytes+100))
 	b := c.Bundle()

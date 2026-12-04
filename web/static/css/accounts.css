@@ -1,23 +1,19 @@
 /* API Console: accounts.css */
-.accounts-table tbody tr:last-child td { border-bottom: 0; }
-
 .account-tier-tag {
   display: inline-block;
-  align-items: center;
-  gap: var(--space-1);
   min-height: 22px;
   max-width: 100%;
   padding: 2px var(--space-2);
   border: 1px solid var(--border-color);
+  border-radius: 10px;
   background: var(--idle-soft);
+  color: var(--text-soft);
   font-size: 0.72rem;
   font-weight: 600;
   line-height: 1.4;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-
-.account-tier-tag { color: var(--text-soft); }
 
 .accounts-table thead th {
   position: sticky;
@@ -56,7 +52,6 @@
 
 .accounts-table {
   width: 100%;
-  min-width: 1280px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -96,41 +91,30 @@
 .accounts-table tbody tr:hover td { background: var(--surface-2); }
 
 .accounts-table .col-id {
-  width: 56px;
   color: var(--text-faint);
   font-family: var(--font-mono);
   font-size: 0.74rem;
 }
-
-.accounts-table .col-tier { width: 132px; }
-
-.accounts-table .col-token { width: 240px; }
-
-.accounts-table .col-quota { width: 180px; }
 
 .accounts-table .col-quota > span { display: block; line-height: 1.5; }
 
 .accounts-table .col-quota > span:first-child { white-space: nowrap; }
 
-.accounts-table .col-status { width: 190px; }
-
 .accounts-table .col-tokens {
-  width: 140px;
   text-align: right;
   font-family: var(--font-mono);
   font-size: 0.76rem;
 }
 
-.accounts-table .col-usage { width: 96px; text-align: right; }
+.accounts-table .col-usage { text-align: right; }
 
 .accounts-table .col-created {
-  width: 100px;
   color: var(--text-faint);
   font-family: var(--font-mono);
   font-size: 0.74rem;
 }
 
-.accounts-table .col-actions { width: 166px; text-align: right; }
+.accounts-table .col-actions { text-align: right; }
 
 .account-identity {
   display: flex;
@@ -228,20 +212,6 @@
 
 @media (min-width: 1800px) {
 .accounts-table { font-size: 0.86rem; }
-
-.accounts-table .col-tier { width: 160px; }
-
-.accounts-table .col-quota { width: 180px; }
-
-.accounts-table .col-status { width: 150px; }
-
-.accounts-table .col-tokens { width: 140px; }
-
-.accounts-table .col-created { width: 116px; }
-
-.accounts-table .col-usage { width: 120px; }
-
-.accounts-table .col-actions { width: 230px; }
 }
 
 @media (min-width: 2200px) {
@@ -250,22 +220,6 @@
 .accounts-table thead th { padding: 12px var(--space-4); font-size: 0.76rem; }
 
 .accounts-table tbody td { padding: 10px var(--space-4); }
-
-.accounts-table .col-id { width: 68px; }
-
-.accounts-table .col-tier { width: 190px; }
-
-.accounts-table .col-quota { width: 220px; }
-
-.accounts-table .col-status { width: 170px; }
-
-.accounts-table .col-tokens { width: 160px; }
-
-.accounts-table .col-created { width: 132px; }
-
-.accounts-table .col-usage { width: 150px; }
-
-.accounts-table .col-actions { width: 270px; }
 }
 
 @media (max-width: 640px) {
@@ -988,9 +942,6 @@
 }
 
 .accounts-row-actions .action-icon.is-danger:hover { color: var(--bad); }
-
-/* Long plan names wrap inside the pill instead of overflowing it. */
-.account-tier-tag { border-radius: 10px; }
 
 @media (max-width: 640px) {
   .accounts-panel:not(.is-card-view) .accounts-table .col-actions { position: static; box-shadow: none; background: none; width: auto; }

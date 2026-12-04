@@ -1,7 +1,7 @@
 package cline
 
 import (
-	"slices"
+	"orchids-api/internal/provider"
 	"strings"
 
 	"encoding/json"
@@ -118,31 +118,19 @@ func catalogRowsForPlan(rows []string, plan string) []string {
 
 // CatalogSnapshot projects the observed feed onto its stored form.
 func CatalogSnapshot(models []Model) []string {
-	if len(models) == 0 {
-		return nil
-	}
-	rows := make([]string, 0, len(models))
-	for _, model := range models {
+	return provider.EncodeSnapshotRows(models, func(model Model) (catalogSnapshotRow, bool) {
 		id := strings.TrimSpace(model.ID)
 		if id == "" {
-			continue
+			return catalogSnapshotRow{}, false
 		}
-		raw, err := json.Marshal(catalogSnapshotRow{
+		return catalogSnapshotRow{
 			ID:             id,
 			Name:           strings.TrimSpace(model.Name),
 			Provider:       strings.TrimSpace(model.Provider),
 			RequiresStream: model.RequiresStream,
 			BillingTier:    model.BillingTier,
-		})
-		if err != nil {
-			continue
-		}
-		rows = append(rows, string(raw))
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return rows
+		}, true
+	})
 }
 
 // CatalogSupportsModel reports whether an account-scoped snapshot advertised
@@ -153,14 +141,10 @@ func CatalogSupportsModel(rows []string, modelID string) bool {
 	if modelID == "" {
 		return true
 	}
-	return slices.ContainsFunc(rows, func(row string) bool { return strings.EqualFold(catalogID(row), modelID) })
-}
-
-// catalogID accepts current JSON snapshot rows only.
-func catalogID(raw string) string {
-	var row catalogSnapshotRow
-	if !strings.HasPrefix(strings.TrimSpace(raw), "{") || json.Unmarshal([]byte(raw), &row) != nil {
-		return ""
+	for _, row := range provider.DecodeSnapshotRows[catalogSnapshotRow](rows) {
+		if strings.EqualFold(strings.TrimSpace(row.ID), modelID) {
+			return true
+		}
 	}
-	return strings.TrimSpace(row.ID)
+	return false
 }

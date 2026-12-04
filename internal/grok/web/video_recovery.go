@@ -58,7 +58,7 @@ func videoRunningHere(id string) bool {
 }
 
 func videoLeaseOwner(job *videoJob) string {
-	return firstNonEmpty(strings.TrimSpace(job.OwnerHash), "anonymous")
+	return util.FirstNonEmpty(strings.TrimSpace(job.OwnerHash), "anonymous")
 }
 
 type videoLeaseContextKey struct{}
@@ -217,7 +217,7 @@ func (h *Handler) completeBackendVideoJob(ctx context.Context, job *videoJob, re
 		h.failVideoJob(ctx, job, errors.New("video backend returned no content"))
 		return
 	}
-	name, err := cacheVideoStream(firstNonEmpty(result.URL, job.ID), result.Body, firstNonEmpty(result.MimeType, "video/mp4"))
+	name, err := cacheVideoStream(util.FirstNonEmpty(result.URL, job.ID), result.Body, util.FirstNonEmpty(result.MimeType, "video/mp4"))
 	if err != nil {
 		h.failVideoJob(ctx, job, err)
 		return

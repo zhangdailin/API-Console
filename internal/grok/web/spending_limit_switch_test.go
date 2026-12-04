@@ -18,7 +18,7 @@ const webSpentAllowance = `grok upstream status=402 body={"error":"You have run 
 func TestWebSpentAccountSwitches(t *testing.T) {
 	for name, err := range map[string]error{
 		"text 402":     errors.New(webSpentAllowance),
-		"typed 402":    &grokUpstreamError{status: http.StatusPaymentRequired, body: `{"error":"payment required"}`},
+		"typed 402":    &grokUpstreamError{Status: http.StatusPaymentRequired, Body: `{"error":"payment required"}`},
 		"credits text": errors.New(`grok upstream body={"error":"no AI credits remaining"}`),
 	} {
 		testutil.True(t, shouldSwitchGrokAccount(err), name+": a spent account did not switch")
@@ -29,9 +29,9 @@ func TestWebSpentAccountSwitches(t *testing.T) {
 // TestWebForbiddenStillDoesNotSwitch guards the order of the checks: the new
 // branch must not reach a generic 403 or an egress challenge.
 func TestWebForbiddenStillDoesNotSwitch(t *testing.T) {
-	generic := &grokUpstreamError{status: http.StatusForbidden, body: `{"error":"feature not available"}`}
+	generic := &grokUpstreamError{Status: http.StatusForbidden, Body: `{"error":"feature not available"}`}
 	testutil.False(t, shouldSwitchGrokAccount(generic), "a generic 403 switched")
 
-	challenge := &grokUpstreamError{status: http.StatusForbidden, header: http.Header{"Cf-Mitigated": {"challenge"}}}
+	challenge := &grokUpstreamError{Status: http.StatusForbidden, Header: http.Header{"Cf-Mitigated": {"challenge"}}}
 	testutil.False(t, shouldSwitchGrokAccount(challenge), "a Cloudflare challenge switched")
 }

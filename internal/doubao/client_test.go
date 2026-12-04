@@ -127,7 +127,7 @@ func TestConversationRequiresBoundIdentity(t *testing.T) {
 }
 
 func TestModelsCarryStableAliases(t *testing.T) {
-	got := Models()
+	got := append([]Model(nil), models...)
 	testutil.Equal(t, len(got), 5)
 	for _, id := range []string{"doubao", "doubao-think", "doubao-expert", "doubao-work", "doubao-pro"} {
 		model, ok := FindModel(strings.ToUpper(id))

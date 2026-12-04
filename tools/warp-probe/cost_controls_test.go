@@ -22,7 +22,7 @@ func TestMinimalProbeRejectsHiddenActivityAndModelFallback(t *testing.T) {
 		warpapi.Message_builder{RequestMetadata: warpapi.Message_RequestMetadata_builder{ToolCallSummary: warpapi.Message_RequestMetadata_ToolCallSummary_builder{FilesChanged: proto.Uint32(1)}.Build()}.Build()}.Build(),
 	} {
 		event := probeTestAction(warpapi.ClientAction_builder{AddMessagesToTask: warpapi.ClientAction_AddMessagesToTask_builder{Messages: []*warpapi.Message{m}}.Build()}.Build())
-		result, err := readProbeStreamForModel(strings.NewReader(probeTestSSE(t, event)+probeTestSSE(t, probeTestDone())), "chosen-model")
+		result, err := readProbeStream(strings.NewReader(probeTestSSE(t, event)+probeTestSSE(t, probeTestDone())), "chosen-model")
 		if err == nil || result.Complete {
 			t.Fatal("hidden activity or model substitution accepted")
 		}
@@ -34,7 +34,7 @@ func TestMinimalProbeRejectsMalformedTransactions(t *testing.T) {
 	commit := probeTestSSE(t, probeTestAction(warpapi.ClientAction_builder{CommitTransaction: warpapi.ClientAction_CommitTransaction_builder{}.Build()}.Build()))
 	rollback := probeTestSSE(t, probeTestAction(warpapi.ClientAction_builder{RollbackTransaction: warpapi.ClientAction_RollbackTransaction_builder{}.Build()}.Build()))
 	for _, s := range []string{commit, rollback, begin + begin, begin + probeTestSSE(t, probeTestDone())} {
-		result, err := readProbeStream(strings.NewReader(s))
+		result, err := readProbeStream(strings.NewReader(s), "")
 		if err == nil || result.Complete {
 			t.Fatal("malformed transaction accepted")
 		}
@@ -56,7 +56,7 @@ func TestMinimalProbeCapsOutputAndDoesNotRewriteModel(t *testing.T) {
 		t.Fatal("explicit model changed")
 	}
 	event := probeTestAction(warpapi.ClientAction_builder{AddMessagesToTask: warpapi.ClientAction_AddMessagesToTask_builder{Messages: []*warpapi.Message{probeTestOutput("m", strings.Repeat("x", 4097))}}.Build()}.Build())
-	_, err = readProbeStream(strings.NewReader(probeTestSSE(t, event)))
+	_, err = readProbeStream(strings.NewReader(probeTestSSE(t, event)), "")
 	if !errors.Is(err, errProbeLimit) {
 		t.Fatal("oversize output accepted")
 	}

@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"orchids-api/internal/chatwire"
+	"orchids-api/internal/util"
 	"strings"
 )
 
@@ -31,7 +32,7 @@ func parseVideoInputReferences(value any) []string {
 		}
 	}
 	walk(value)
-	return uniqueStrings(out)
+	return util.UniqueStrings(out)
 }
 
 func (v *VideoConfig) UnmarshalJSON(data []byte) error {

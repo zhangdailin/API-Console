@@ -49,9 +49,6 @@ type Config struct {
 	AccountReservationWaitBudgetMs int `json:"account_reservation_wait_budget_ms,omitempty"`
 	StreamFlushIntervalMs          int `json:"stream_flush_interval_ms,omitempty"`
 
-	// ── Hardcoded fields (set unconditionally by ApplyHardcoded) ──
-	DebugLogSSE bool `json:"-"`
-
 	// ── WorkBuddy international backend (www.workbuddy.ai) ──
 	// Overridable for self-hosted regional deployments and for tests that need a
 	// stubbed upstream. Empty means the production international host.
@@ -280,7 +277,6 @@ func ApplyHardcoded(cfg *Config) {
 	cfg.AccountSwitchCount = MaxAccountSwitches
 	cfg.RequestTimeout = int(InferenceRequestTimeout.Seconds())
 	cfg.ConcurrencyLimit = max(1, boundedDefault(cfg.ConcurrencyLimit, 100, 1000000))
-	cfg.DebugLogSSE = cfg.DebugEnabled
 }
 
 func (c *Config) VerboseDiagnosticsEnabled() bool {

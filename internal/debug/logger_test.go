@@ -19,7 +19,7 @@ func TestLoggerLogInputTokenBreakdownWritesFile(t *testing.T) {
 		_ = os.Chdir(wd)
 	}()
 
-	logger := New(true, false)
+	logger := New(true)
 	testutil.False(t, logger == nil || logger.dir == "", "expected enabled logger with directory")
 
 	logger.LogInputTokenBreakdown("workbuddy", 101, 202, 303, 404, 1010)
@@ -49,7 +49,7 @@ func TestLoggerLogUpstreamRequestRedactsCredentials(t *testing.T) {
 	testutil.CheckNoError(t, err)
 	defer func() { _ = os.Chdir(wd) }()
 
-	logger := New(true, false)
+	logger := New(true)
 	logger.LogUpstreamRequest("https://example.test", map[string]string{
 		"Authorization": "Bearer secret-jwt",
 		"Cookie":        "session=secret-cookie",

@@ -6,41 +6,12 @@ import (
 	"strings"
 )
 
-// grokUpstreamError is a typed Grok upstream failure that preserves the HTTP
-// status, a sanitized copy of the response headers, and a bounded body so
-// callers can classify Cloudflare/DPoP/account-block without re-parsing
-// err.Error() text. Error() keeps the legacy text shape ("grok upstream
-// status=N body=...") so existing string matchers keep working.
-type grokUpstreamError struct {
-	status int
-	header http.Header
-	body   string
-	prefix string // e.g. "grok cli upstream"; defaults to "grok upstream"
-}
-
-func (e *grokUpstreamError) Error() string {
-	prefix := e.prefix
-	if prefix == "" {
-		prefix = "grok upstream"
-	}
-	return grokbase.UpstreamErrorText(prefix, e.status, e.body)
-}
-
-func (e *grokUpstreamError) AttemptFailure() (grokbase.UpstreamFailure, bool) {
-	if e == nil {
-		return grokbase.UpstreamFailure{}, false
-	}
-	return grokbase.UpstreamFailure{Status: e.status, Header: e.header, Body: e.body}, true
-}
+type grokUpstreamError = grokbase.UpstreamError
 
 // newUpstreamError builds a typed error with a sanitized header copy and a
 // bounded body.
 func newUpstreamError(status int, header http.Header, body []byte) error {
-	return &grokUpstreamError{
-		status: status,
-		header: grokbase.SanitizeUpstreamHeader(header),
-		body:   grokbase.BoundedUpstreamBody(body),
-	}
+	return grokbase.NewUpstreamError("", status, header, body)
 }
 
 // upstreamErrorBody extracts the body portion of a legacy plain error's text.

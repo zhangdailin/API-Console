@@ -75,10 +75,10 @@ func (c *Config) PublicImagineMediumMinBytes() int {
 
 // GrokWebRequestsPerSecond is the optional per-account pacing for Web SSO.
 func (c *Config) GrokWebRequestsPerSecond() float64 {
-	if c == nil || c.GrokWebRPS <= 0 {
+	if c == nil {
 		return 0
 	}
-	return min(max(c.GrokWebRPS, 0.01), 1000)
+	return clampRPS(c.GrokWebRPS)
 }
 
 // GrokWebRequestTimeout bounds one Web upstream request.

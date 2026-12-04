@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/warpproto"
 )
 
 const catalogSource = "warp_feature_model_choice"
@@ -129,10 +129,8 @@ func parseCatalogContextWindow(choice catalogChoice) int {
 	return parseCatalogTokenCount(choice.ContextWindow.Max)
 }
 
-var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
-
 func validModel(id string) bool {
-	if !modelID.MatchString(id) || strings.Contains(strings.ToLower(id), "cli-agent") || strings.Contains(strings.ToLower(id), "computer-use-agent") {
+	if !warpproto.ValidModelID(id) || strings.Contains(strings.ToLower(id), "cli-agent") || strings.Contains(strings.ToLower(id), "computer-use-agent") {
 		return false
 	}
 	for _, part := range strings.FieldsFunc(strings.ToLower(id), func(r rune) bool { return r == '/' || r == ':' || r == '-' || r == '_' || r == '.' }) {
@@ -151,7 +149,7 @@ func (c *Client) FetchModelChoices(ctx context.Context) ([]ModelChoice, error) {
 	if err != nil {
 		return nil, err
 	}
-	payload, _ := json.Marshal(map[string]any{"query": catalogQuery, "operationName": "GetFeatureModelChoices", "variables": map[string]any{"requestContext": map[string]any{"clientContext": map[string]any{"version": clientVersion}, "osContext": map[string]any{"category": "Linux", "name": "Linux", "version": "", "linuxKernelVersion": nil}}}})
+	payload, _ := json.Marshal(map[string]any{"query": catalogQuery, "operationName": "GetFeatureModelChoices", "variables": map[string]any{"requestContext": warpproto.GraphQLRequestContext()}})
 	var d struct {
 		Data struct {
 			User struct {

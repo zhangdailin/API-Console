@@ -101,7 +101,7 @@ func TestReadProbeStreamTextAndCompletion(t *testing.T) {
 	appendEvent := probeTestAction(warpapi.ClientAction_builder{AppendToMessageContent: warpapi.ClientAction_AppendToMessageContent_builder{Message: probeTestOutput("m", "K")}.Build()}.Build())
 	final := probeTestAction(warpapi.ClientAction_builder{UpdateTaskMessage: warpapi.ClientAction_UpdateTaskMessage_builder{Message: probeTestOutput("m", "OK")}.Build()}.Build())
 	stream := ": heartbeat\n\n" + probeTestSSE(t, first) + probeTestSSE(t, appendEvent) + probeTestSSE(t, final) + probeTestSSE(t, probeTestDone())
-	result, err := readProbeStream(strings.NewReader(strings.ReplaceAll(stream, "\n", "\r\n")))
+	result, err := readProbeStream(strings.NewReader(strings.ReplaceAll(stream, "\n", "\r\n")), "")
 	if err != nil || result != (streamResult{TextBytes: 2, Complete: true, Events: 4}) {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
@@ -112,7 +112,7 @@ func TestReadProbeStreamCountsLinkedCharges(t *testing.T) {
 	inference := warpapi.InferenceUsage_builder{TokenCount: warpapi.TokenCount_builder{Input: new(uint64(7))}.Build()}.Build()
 	charged := warpapi.ChargedUsage_builder{ClaudeLinkedBillingInferenceUsage: map[string]*warpapi.InferenceUsage{"private": inference}}.Build()
 	done.GetFinished().SetRequestCharges(warpapi.RequestCharges_builder{UsageByCategory: map[string]*warpapi.ChargedUsage{"linked": charged}}.Build())
-	result, err := readProbeStream(strings.NewReader(probeTestSSE(t, done)))
+	result, err := readProbeStream(strings.NewReader(probeTestSSE(t, done)), "")
 	usage := result.Usage
 	if err != nil || !result.Complete || usage.Source != "request_charges" || usage.InputTokens == nil || *usage.InputTokens != 7 {
 		t.Fatalf("linked request usage was lost: %+v, %v", usage, err)
@@ -122,7 +122,7 @@ func TestReadProbeStreamCountsLinkedCharges(t *testing.T) {
 func TestReadProbeStreamSnapshotAndUTF8(t *testing.T) {
 	message := probeTestOutput("unicode", "好")
 	event := probeTestAction(warpapi.ClientAction_builder{CreateTask: warpapi.ClientAction_CreateTask_builder{Task: warpapi.Task_builder{Messages: []*warpapi.Message{message}}.Build()}.Build()}.Build())
-	result, err := readProbeStream(strings.NewReader(probeTestSSE(t, event) + probeTestSSE(t, probeTestDone())))
+	result, err := readProbeStream(strings.NewReader(probeTestSSE(t, event)+probeTestSSE(t, probeTestDone())), "")
 	if err != nil || result.TextBytes != 3 {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
@@ -135,7 +135,7 @@ func TestReadProbeStreamSplitAndUnterminatedFrame(t *testing.T) {
 	}
 	encoded := base64.URLEncoding.EncodeToString(raw)
 	stream := "event: message\nid: synthetic\ndata: " + encoded[:2] + "\ndata: " + encoded[2:]
-	result, err := readProbeStream(strings.NewReader(stream))
+	result, err := readProbeStream(strings.NewReader(stream), "")
 	if err != nil || !result.Complete || result.Events != 1 {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
@@ -144,7 +144,7 @@ func TestReadProbeStreamSplitAndUnterminatedFrame(t *testing.T) {
 func TestReadProbeStreamRequiresExplicitSuccess(t *testing.T) {
 	output := probeTestAction(warpapi.ClientAction_builder{UpdateTaskMessage: warpapi.ClientAction_UpdateTaskMessage_builder{Message: probeTestOutput("m", "OK")}.Build()}.Build())
 	for _, stream := range []string{"", ": heartbeat\n\n", probeTestSSE(t, output), "event: completed\n\n", "event: task_end\n\n"} {
-		result, err := readProbeStream(strings.NewReader(stream))
+		result, err := readProbeStream(strings.NewReader(stream), "")
 		if !errors.Is(err, errProbeIncomplete) || result.Complete {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
@@ -156,12 +156,12 @@ func TestReadProbeStreamFixedErrors(t *testing.T) {
 	upstreamError := warpapi.ResponseEvent_builder{Finished: warpapi.ResponseEvent_StreamFinished_builder{InternalError: warpapi.ResponseEvent_StreamFinished_InternalError_builder{Message: &secret}.Build()}.Build()}.Build()
 	quota := warpapi.ResponseEvent_builder{Finished: warpapi.ResponseEvent_StreamFinished_builder{QuotaLimit: warpapi.ResponseEvent_StreamFinished_QuotaLimit_builder{}.Build()}.Build()}.Build()
 	for _, stream := range []string{"event: error\ndata: " + secret + "\n\n", "event: error\n\n", probeTestSSE(t, upstreamError), probeTestSSE(t, quota)} {
-		result, err := readProbeStream(strings.NewReader(stream))
+		result, err := readProbeStream(strings.NewReader(stream), "")
 		if !errors.Is(err, errProbeUpstream) || result.Complete || strings.Contains(err.Error(), secret) {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
 	}
-	_, err := readProbeStream(probeTestErrorReader{})
+	_, err := readProbeStream(probeTestErrorReader{}, "")
 	if !errors.Is(err, errProbeStream) {
 		t.Fatalf("unexpected reader error: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestReadProbeStreamRejectsToolRequests(t *testing.T) {
 		warpapi.Message_builder{InvokeSkill: warpapi.Message_InvokeSkill_builder{}.Build()}.Build(),
 	} {
 		event := probeTestAction(warpapi.ClientAction_builder{AddMessagesToTask: warpapi.ClientAction_AddMessagesToTask_builder{Messages: []*warpapi.Message{message}}.Build()}.Build())
-		result, err := readProbeStream(strings.NewReader(probeTestSSE(t, event) + probeTestSSE(t, probeTestDone())))
+		result, err := readProbeStream(strings.NewReader(probeTestSSE(t, event)+probeTestSSE(t, probeTestDone())), "")
 		if !errors.Is(err, errProbeTool) || !result.ToolRequested || result.Complete {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
@@ -190,7 +190,7 @@ func TestReadProbeStreamRejectsToolRequests(t *testing.T) {
 
 func TestReadProbeStreamMalformed(t *testing.T) {
 	for _, stream := range []string{"data: !!!\n\n", "data: \n\n", "data: [DONE]\n\n", "data: _w\n\n", "data: CAE\n\n"} {
-		result, err := readProbeStream(strings.NewReader(stream))
+		result, err := readProbeStream(strings.NewReader(stream), "")
 		if !errors.Is(err, errProbeStream) || result.Complete {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
@@ -204,7 +204,7 @@ func TestReadProbeStreamLimits(t *testing.T) {
 		"total": strings.Repeat(":"+strings.Repeat("a", 1020)+"\n\n", probeStreamLimit/1023+1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			result, err := readProbeStream(strings.NewReader(stream))
+			result, err := readProbeStream(strings.NewReader(stream), "")
 			if err != errProbeLimit || result.Complete {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
@@ -212,7 +212,7 @@ func TestReadProbeStreamLimits(t *testing.T) {
 	}
 	// Exactly the total limit is permitted; without completion it is incomplete.
 	stream := strings.Repeat(":\n\n", probeStreamLimit/3) + strings.Repeat("\n", probeStreamLimit%3)
-	_, err := readProbeStream(strings.NewReader(stream))
+	_, err := readProbeStream(strings.NewReader(stream), "")
 	if err != errProbeIncomplete {
 		t.Fatalf("exact limit: %v", err)
 	}
@@ -223,11 +223,11 @@ func TestReadProbeStreamRollbackDiscardsText(t *testing.T) {
 	add := probeTestAction(warpapi.ClientAction_builder{AddMessagesToTask: warpapi.ClientAction_AddMessagesToTask_builder{Messages: []*warpapi.Message{probeTestOutput("m", "OK")}}.Build()}.Build())
 	rollback := probeTestAction(warpapi.ClientAction_builder{RollbackTransaction: warpapi.ClientAction_RollbackTransaction_builder{}.Build()}.Build())
 	commit := probeTestAction(warpapi.ClientAction_builder{CommitTransaction: warpapi.ClientAction_CommitTransaction_builder{}.Build()}.Build())
-	result, err := readProbeStream(strings.NewReader(probeTestSSE(t, begin) + probeTestSSE(t, add) + probeTestSSE(t, rollback) + probeTestSSE(t, probeTestDone())))
+	result, err := readProbeStream(strings.NewReader(probeTestSSE(t, begin)+probeTestSSE(t, add)+probeTestSSE(t, rollback)+probeTestSSE(t, probeTestDone())), "")
 	if err != nil || result.TextBytes != 0 {
 		t.Fatalf("rolled-back text counted: result=%+v err=%v", result, err)
 	}
-	result, err = readProbeStream(strings.NewReader(probeTestSSE(t, begin) + probeTestSSE(t, add) + probeTestSSE(t, commit) + probeTestSSE(t, probeTestDone())))
+	result, err = readProbeStream(strings.NewReader(probeTestSSE(t, begin)+probeTestSSE(t, add)+probeTestSSE(t, commit)+probeTestSSE(t, probeTestDone())), "")
 	if err != nil || result.TextBytes != 2 || !result.Complete {
 		t.Fatalf("committed text lost: result=%+v err=%v", result, err)
 	}
@@ -236,7 +236,7 @@ func TestReadProbeStreamRollbackDiscardsText(t *testing.T) {
 func TestReadProbeStreamEmptyReplacementRemovesText(t *testing.T) {
 	first := probeTestAction(warpapi.ClientAction_builder{AddMessagesToTask: warpapi.ClientAction_AddMessagesToTask_builder{Messages: []*warpapi.Message{probeTestOutput("m", "OK")}}.Build()}.Build())
 	last := probeTestAction(warpapi.ClientAction_builder{UpdateTaskMessage: warpapi.ClientAction_UpdateTaskMessage_builder{Message: probeTestOutput("m", "")}.Build()}.Build())
-	result, err := readProbeStream(strings.NewReader(probeTestSSE(t, first) + probeTestSSE(t, last) + probeTestSSE(t, probeTestDone())))
+	result, err := readProbeStream(strings.NewReader(probeTestSSE(t, first)+probeTestSSE(t, last)+probeTestSSE(t, probeTestDone())), "")
 	if err != nil || result.TextBytes != 0 {
 		t.Fatal("removed answer counted as usable output")
 	}
@@ -244,7 +244,7 @@ func TestReadProbeStreamEmptyReplacementRemovesText(t *testing.T) {
 
 func TestReadProbeStreamStopsAtCompletion(t *testing.T) {
 	reader := io.MultiReader(strings.NewReader(probeTestSSE(t, probeTestDone())), probeTestErrorReader{})
-	result, err := readProbeStream(reader)
+	result, err := readProbeStream(reader, "")
 	if err != nil || !result.Complete {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}

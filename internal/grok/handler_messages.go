@@ -82,7 +82,7 @@ func (h *Handler) HandleMessages(w http.ResponseWriter, r *http.Request) {
 		// Web conversations are translated to Chat Completions and served by the
 		// Web plane, which validates the route and picks the account itself.
 		// Media routes have no Messages shape.
-		if webSpec, ok := web.ResolveModel(req.Model); !ok || webSpec.IsImage || webSpec.IsVideo || !webSpec.SupportsConversation() {
+		if webSpec, ok := web.ResolveModel(req.Model); !ok || webSpec.IsImage || webSpec.IsVideo {
 			writeAnthropicError(w, http.StatusBadRequest, "model "+req.Model+" does not support messages")
 			return
 		}

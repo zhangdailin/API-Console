@@ -6,8 +6,9 @@ import (
 	"math"
 	"net"
 
-	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"orchids-api/internal/httpclient"
+
+	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 )
 
 var errGenerationTimeout = errors.New("warp generation transport timed out")

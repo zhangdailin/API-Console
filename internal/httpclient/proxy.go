@@ -17,17 +17,11 @@ func ProxyFunc(httpProxy, httpsProxy, user, pass string, bypass []string) func(*
 	pass = strings.TrimSpace(pass)
 
 	parseProxy := func(raw string) (*url.URL, error) {
-		u, err := ParseProxyURL(raw)
+		u, err := config.ParseProxyURL(raw)
 		if err != nil {
 			return nil, fmt.Errorf("invalid proxy: %w", err)
 		}
-		if u == nil {
-			return nil, nil
-		}
-		if user != "" && u.User == nil {
-			u.User = url.UserPassword(user, pass)
-		}
-		return u, nil
+		return attachProxyCredentials(u, user, pass), nil
 	}
 
 	httpURL, httpErr := parseProxy(httpProxy)
@@ -81,7 +75,7 @@ func ProxyFuncFromURL(proxyURL *url.URL, bypass []string) func(*http.Request) (*
 	if proxyURL == nil {
 		return DirectProxyFunc()
 	}
-	if _, err := ParseProxyURL(proxyURL.String()); err != nil {
+	if _, err := config.ParseProxyURL(proxyURL.String()); err != nil {
 		return func(*http.Request) (*url.URL, error) { return nil, err }
 	}
 	return func(req *http.Request) (*url.URL, error) {
@@ -95,35 +89,34 @@ func ProxyFuncFromURL(proxyURL *url.URL, bypass []string) func(*http.Request) (*
 	}
 }
 
-func ParseProxyURL(raw string) (*url.URL, error) {
-	return config.ParseProxyURL(raw)
-}
-
-func ProxyURLFromConfig(cfg *config.Config) *url.URL {
-	if cfg == nil {
+func attachProxyCredentials(u *url.URL, user, pass string) *url.URL {
+	if u == nil {
 		return nil
 	}
-	if u, err := ParseProxyURL(cfg.ProxyURL); err == nil && u != nil {
-		return u
-	}
-
-	httpProxy := strings.TrimSpace(cfg.ProxyHTTP)
-	httpsProxy := strings.TrimSpace(cfg.ProxyHTTPS)
-	user := strings.TrimSpace(cfg.ProxyUser)
-	pass := strings.TrimSpace(cfg.ProxyPass)
-
-	target := httpProxy
-	if target == "" {
-		target = httpsProxy
-	}
-	u, err := ParseProxyURL(target)
-	if err != nil || u == nil {
-		return nil
-	}
+	user = strings.TrimSpace(user)
+	pass = strings.TrimSpace(pass)
 	if user != "" && u.User == nil {
 		u.User = url.UserPassword(user, pass)
 	}
 	return u
+}
+
+func ProxyURLFromConfig(cfg *config.Config) *url.URL {
+	if cfg == nil || config.ValidateProxyConfig(cfg) != nil {
+		return nil
+	}
+	if u, err := config.ParseProxyURL(cfg.ProxyURL); err == nil && u != nil {
+		return attachProxyCredentials(u, cfg.ProxyUser, cfg.ProxyPass)
+	}
+	target := strings.TrimSpace(cfg.ProxyHTTP)
+	if target == "" {
+		target = strings.TrimSpace(cfg.ProxyHTTPS)
+	}
+	u, err := config.ParseProxyURL(target)
+	if err != nil || u == nil {
+		return nil
+	}
+	return attachProxyCredentials(u, cfg.ProxyUser, cfg.ProxyPass)
 }
 
 func ProxyFuncFromConfig(cfg *config.Config) func(*http.Request) (*url.URL, error) {
@@ -134,14 +127,11 @@ func ProxyFuncFromConfig(cfg *config.Config) func(*http.Request) (*url.URL, erro
 		return func(*http.Request) (*url.URL, error) { return nil, err }
 	}
 	if strings.TrimSpace(cfg.ProxyURL) != "" {
-		proxyURL, err := ParseProxyURL(cfg.ProxyURL)
+		proxyURL, err := config.ParseProxyURL(cfg.ProxyURL)
 		if err != nil {
 			return func(*http.Request) (*url.URL, error) { return nil, err }
 		}
-		if user := strings.TrimSpace(cfg.ProxyUser); user != "" && proxyURL.User == nil {
-			proxyURL.User = url.UserPassword(user, cfg.ProxyPass)
-		}
-		return ProxyFuncFromURL(proxyURL, cfg.ProxyBypass)
+		return ProxyFuncFromURL(attachProxyCredentials(proxyURL, cfg.ProxyUser, cfg.ProxyPass), cfg.ProxyBypass)
 	}
 	if strings.TrimSpace(cfg.ProxyHTTP) != "" || strings.TrimSpace(cfg.ProxyHTTPS) != "" {
 		return ProxyFunc(cfg.ProxyHTTP, cfg.ProxyHTTPS, cfg.ProxyUser, cfg.ProxyPass, cfg.ProxyBypass)

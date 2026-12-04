@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/store"
 	"orchids-api/internal/testutil"
+
+	"github.com/alicebob/miniredis/v2"
 )
 
 func TestCredentialsRefreshFiveMinutesBeforeExpiry(t *testing.T) {

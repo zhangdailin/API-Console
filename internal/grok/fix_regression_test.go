@@ -36,7 +36,7 @@ func TestSyntheticCooldownCarriesTypedHint(t *testing.T) {
 	testutil.True(t, errors.As(err, &upstream), "synthetic cooldown lost HTTP evidence")
 	testutil.Equal(t, upstreamStatus(err), http.StatusTooManyRequests)
 	testutil.Equal(t, ClassifyUpstreamError(err), UpstreamErrorRateLimited)
-	testutil.Equal(t, upstreamRetryAfterSeconds(err), 12)
+	testutil.Equal(t, grokbase.UpstreamRetryAfterSeconds(err), 12)
 	testutil.True(t, isUpstreamFailure(err), "synthetic cooldown was classified as local")
 }
 
@@ -105,9 +105,9 @@ func TestWriteGrokUpstreamErrorSanitizesInternalDetail(t *testing.T) {
 	// inspected. The production constructor never exposes this shape to a
 	// client, and the response must not echo it when it is attached.
 	upstream := &grokUpstreamError{
-		status: http.StatusUnauthorized,
-		header: grokbase.SanitizeUpstreamHeader(http.Header{"Retry-After": {"7"}}),
-		body:   grokbase.BoundedUpstreamBody([]byte(`{"error":{"message":"account team=acme quota exhausted; upgrade at x.ai/pricing"}}`)),
+		Status: http.StatusUnauthorized,
+		Header: grokbase.SanitizeUpstreamHeader(http.Header{"Retry-After": {"7"}}),
+		Body:   grokbase.BoundedUpstreamBody([]byte(`{"error":{"message":"account team=acme quota exhausted; upgrade at x.ai/pricing"}}`)),
 	}
 	// The internal text must carry every detail the leak check below looks for,
 	// otherwise that check proves nothing.

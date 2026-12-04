@@ -67,8 +67,7 @@ func TestAppendJSONBytesMatchesEncodingJSON(t *testing.T) {
 
 	for _, value := range cases {
 		want := jsonReference(t, value)
-		got, err := appendJSONBytes(make([]byte, 0, 64), value)
-		testutil.Falsef(t, err != nil, "appendJSONBytes(%q): %v", value, err)
+		got := appendJSONBytes(make([]byte, 0, 64), value)
 		testutil.Equal(t, string(got), want)
 
 		// canAppendJSONRawString must agree with what the encoder actually did: it
@@ -92,8 +91,7 @@ func TestAppendJSONBytesMatchesEncodingJSONOnRandomInput(t *testing.T) {
 		value := string(buf)
 
 		want := jsonReference(t, value)
-		got, err := appendJSONBytes(make([]byte, 0, 64), value)
-		testutil.Falsef(t, err != nil, "appendJSONBytes(%q): %v", value, err)
+		got := appendJSONBytes(make([]byte, 0, 64), value)
 		testutil.Equal(t, string(got), want)
 		raw, wantRaw := canAppendJSONRawString(value), want == `"`+value+`"`
 		testutil.Falsef(t, raw != wantRaw, "canAppendJSONRawString(%q) = %v, want %v", value, raw, wantRaw)
@@ -108,8 +106,7 @@ func TestAppendJSONBytesAppendsToExistingPrefix(t *testing.T) {
 	prefix := []byte("PREFIX")
 	for _, value := range []string{`ok`, "bad \xff", "escaped \" prefix then bad \xff", `quote "` + strings.Repeat("x", 20)} {
 		dst := append([]byte(nil), prefix...)
-		got, err := appendJSONBytes(dst, value)
-		testutil.NoError(t, err)
+		got := appendJSONBytes(dst, value)
 		testutil.Falsef(t, !strings.HasPrefix(string(got), "PREFIX"), "prefix lost: %q", got)
 		want := "PREFIX" + jsonReference(t, value)
 		testutil.Falsef(t, string(got) != want, "got %q want %q", got, want)
@@ -122,7 +119,7 @@ func BenchmarkAppendJSONBytesLongAscii(b *testing.B) {
 	b.SetBytes(int64(len(value)))
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		dst, _ = appendJSONBytes(dst[:0], value)
+		dst = appendJSONBytes(dst[:0], value)
 	}
 }
 
@@ -132,6 +129,6 @@ func BenchmarkAppendJSONBytesCJKRuns(b *testing.B) {
 	b.SetBytes(int64(len(value)))
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		dst, _ = appendJSONBytes(dst[:0], value)
+		dst = appendJSONBytes(dst[:0], value)
 	}
 }

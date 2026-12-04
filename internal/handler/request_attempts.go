@@ -106,7 +106,6 @@ func (e *messageExecution) run() {
 		ReasoningEffort:   e.effort,
 		RequestID:         workBuddyConversationRequestID(e.r),
 		ConversationID:    explicitConversationID(e.r, e.req),
-		TraceID:           middleware.GetTraceID(e.r.Context()),
 	}
 	primaryHandler := func(msg upstream.SSEMessage) {
 		e.sh.handleMessage(msg)

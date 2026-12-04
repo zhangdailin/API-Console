@@ -9,9 +9,18 @@ import (
 
 	"orchids-api/internal/channel"
 	"orchids-api/internal/config"
-	"orchids-api/internal/store"
 	"orchids-api/web"
 )
+
+var pageTemplatesByTab = map[string]string{
+	"ops":        "page-ops",
+	"logs":       "page-logs",
+	"alerts":     "page-alerts",
+	"models":     "page-models",
+	"keys":       "page-config",
+	"accounts":   "page-accounts",
+	"grok-tools": "page-grok-tools",
+}
 
 // Renderer handles template rendering
 type Renderer struct {
@@ -56,7 +65,7 @@ func parseTemplates() (*template.Template, error) {
 }
 
 // RenderIndex renders the main index page
-func (r *Renderer) RenderIndex(w http.ResponseWriter, req *http.Request, cfg *config.Config, s *store.Store) error {
+func (r *Renderer) RenderIndex(w http.ResponseWriter, req *http.Request, cfg *config.Config) error {
 	activeTab := getActiveTab(req)
 	if activeTab == "tutorial" {
 		http.Redirect(w, req, cfg.AdminPath+"/?tab=keys&section=auth", http.StatusSeeOther)
@@ -87,23 +96,8 @@ func (r *Renderer) RenderIndex(w http.ResponseWriter, req *http.Request, cfg *co
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 	// Render different page templates based on active tab
-	var templateName string
-	switch activeTab {
-	case "ops":
-		templateName = "page-ops"
-	case "logs":
-		templateName = "page-logs"
-	case "alerts":
-		templateName = "page-alerts"
-	case "models":
-		templateName = "page-models"
-	case "keys":
-		templateName = "page-config"
-	case "accounts":
-		templateName = "page-accounts"
-	case "grok-tools":
-		templateName = "page-grok-tools"
-	default:
+	templateName, ok := pageTemplatesByTab[activeTab]
+	if !ok {
 		templateName = "page-accounts"
 	}
 

@@ -21,9 +21,9 @@ func newSyntheticCooldownError(identity, model string, delay time.Duration) erro
 	delay = accountpolicy.BoundRateLimitCooldown(delay)
 	return &syntheticCooldownError{
 		grokUpstreamError: &grokUpstreamError{
-			status: http.StatusTooManyRequests,
-			header: http.Header{"Retry-After": {fmt.Sprint(int64((delay + time.Second - 1) / time.Second))}},
-			body:   fmt.Sprintf("too_many_requests team %s model %s cooling down; retry-after=%s", identity, model, delay.Round(time.Second)),
+			Status: http.StatusTooManyRequests,
+			Header: http.Header{"Retry-After": {fmt.Sprint(int64((delay + time.Second - 1) / time.Second))}},
+			Body:   fmt.Sprintf("too_many_requests team %s model %s cooling down; retry-after=%s", identity, model, delay.Round(time.Second)),
 		},
 		delay: delay,
 	}

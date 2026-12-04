@@ -39,25 +39,15 @@ func (h *streamHandler) validateStructuredAnswer() error {
 	return check(text)
 }
 
-// growBuilderSlots extends a builder slice so idx is addressable. Content-block
-// indices are dense and monotonic, so this grows by one slot per block in
-// practice and keeps append's amortised doubling for the rest.
-func growBuilderSlots(slots []*strings.Builder, idx int) []*strings.Builder {
+// growSlots extends a dense block-indexed slice so idx is addressable. Its
+// length remains one past the highest index written, preserving bounds checks
+// such as thinkingBlockSigAt.
+func growSlots[T any](slots []T, idx int) []T {
+	var zero T
 	for len(slots) <= idx {
-		slots = append(slots, nil)
+		slots = append(slots, zero)
 	}
 	return slots
-}
-
-// growSigSlots extends the signature slice so idx is addressable. The slice is
-// grown only by the thinking-block creation path, so its length is exactly one
-// past the highest index that path ever wrote — which is what makes the bounds
-// check in thinkingBlockSigAt reproduce the map's "key present" test.
-func growSigSlots(sigs []string, idx int) []string {
-	for len(sigs) <= idx {
-		sigs = append(sigs, "")
-	}
-	return sigs
 }
 
 // thinkingBlockSigAt returns the stored signature for a thinking-block index. The
@@ -86,7 +76,7 @@ func (h *streamHandler) historyBuilderAt(slots *[]*strings.Builder, idx int) *st
 	if idx < 0 {
 		return nil
 	}
-	*slots = growBuilderSlots(*slots, idx)
+	*slots = growSlots(*slots, idx)
 	if (*slots)[idx] == nil {
 		(*slots)[idx] = perf.AcquireStringBuilder()
 	}

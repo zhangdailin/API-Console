@@ -474,12 +474,6 @@
     node.classList.toggle("error", type === "error");
   }
 
-  const escapeHTML = escapeHtml;
-
-  function setRenderedHTML(el, html) {
-    el.innerHTML = html;
-  }
-
   function isSafeLinkURL(url) {
     const value = String(url || "").trim().toLowerCase();
     if (!value) return false;
@@ -494,10 +488,10 @@
 
   function renderBasicMarkdown(rawText) {
     const text = String(rawText || "").replace(/\\n/g, "\n");
-    const escaped = escapeHTML(text);
+    const escaped = escapeHtml(text);
     const codeBlocks = [];
     const fenced = escaped.replace(/```([a-zA-Z0-9_-]+)?\n([\s\S]*?)```/g, (_match, lang, code) => {
-      const safeLang = lang ? escapeHTML(lang) : "";
+      const safeLang = lang ? escapeHtml(lang) : "";
       // The header names the language and carries a copy button; the click is
       // handled once on the chat log (see bindChatEvents).
       const html = `<div class="code-block-wrap"><div class="code-block-head"><span>${safeLang || "代码"}</span>`
@@ -520,14 +514,14 @@
         .replace(/\*([^*]+)\*/g, "<em>$1</em>")
         .replace(/~~([^~]+)~~/g, "<del>$1</del>");
       output = output.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt, url) => {
-        const safeAlt = escapeHTML(alt || "image");
+        const safeAlt = escapeHtml(alt || "image");
         if (!isSafeImageURL(url)) return safeAlt;
-        return `<img src="${escapeHTML(url || "")}" alt="${safeAlt}" loading="lazy">`;
+        return `<img src="${escapeHtml(url || "")}" alt="${safeAlt}" loading="lazy">`;
       });
       output = output.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, url) => {
-        const safeLabel = escapeHTML(label || "");
+        const safeLabel = escapeHtml(label || "");
         if (!isSafeLinkURL(url)) return safeLabel;
-        return `<a href="${escapeHTML(url || "")}" target="_blank" rel="noopener">${safeLabel}</a>`;
+        return `<a href="${escapeHtml(url || "")}" target="_blank" rel="noopener">${safeLabel}</a>`;
       });
       // Video models answer with a bare link to the generated file; play it
       // in place. Only a URL that stands on its own (start, whitespace or a
@@ -538,7 +532,7 @@
       });
       output = output.replace(/(data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)/g, (uri) => {
         if (!isSafeImageURL(uri)) return "";
-        return `<img src="${escapeHTML(uri)}" alt="image" loading="lazy">`;
+        return `<img src="${escapeHtml(uri)}" alt="image" loading="lazy">`;
       });
       inlineCodes.forEach((html, index) => {
         output = output.replace(new RegExp(`@@INLINE_${index}@@`, "g"), html);
@@ -785,13 +779,13 @@
         const items = group.items.map((item) => {
           const body = renderBasicMarkdown(item.lines.join("\n").trim());
           const typeKey = String(item.type || "").trim().toLowerCase().replace(/\s+/g, "");
-          const typeAttr = escapeHTML(typeKey);
+          const typeAttr = escapeHtml(typeKey);
           const meta = getToolMeta(item.type);
           const iconHtml = meta.icon ? `<span class="think-tool-icon">${meta.icon}</span>` : "";
-          const typeLabel = `${iconHtml}${escapeHTML(meta.label)}`;
+          const typeLabel = `${iconHtml}${escapeHtml(meta.label)}`;
           return `<div class="think-item-row think-tool-card" data-tool-type="${typeAttr}"><div class="think-item-type" data-type="${typeAttr}">${typeLabel}</div><div class="think-item-body">${body || "<em>空</em>"}</div></div>`;
         }).join("");
-        const title = escapeHTML(group.id);
+        const title = escapeHtml(group.id);
         const openAttr = openAllGroups ? " open" : "";
         return `<details class="think-rollout-group"${openAttr}><summary><span class="think-rollout-title">${title}</span></summary><div class="think-rollout-body">${items}</div></details>`;
       }).join("");
@@ -805,7 +799,7 @@
       if (!section.title) {
         return `<div class="think-agent-items">${inner}</div>`;
       }
-      const title = escapeHTML(section.title);
+      const title = escapeHtml(section.title);
       const openAttr = openAll ? " open" : (idx === 0 ? " open" : "");
       return `<details class="think-agent"${openAttr}><summary>${title}</summary><div class="think-agent-items">${inner}</div></details>`;
     });
@@ -1014,7 +1008,7 @@
     let contentEl = document.createElement("div");
     contentEl.className = role === "assistant" ? "message-content rendered" : "message-content";
     if (role === "assistant") {
-      setRenderedHTML(contentEl, renderAssistantContent(message ? assistantDisplay(message) : content || "") + renderToolActivity(message?.tools));
+      contentEl.innerHTML = renderAssistantContent(message ? assistantDisplay(message) : content || "") + renderToolActivity(message?.tools);
       applyImageGrid(contentEl);
       if (String(content || "").includes("<think>")) {
         updateThinkSummary(contentEl, 0);
@@ -1172,7 +1166,7 @@
           savedThinkStates = Array.from(blocks).map((b) => b.hasAttribute("open"));
         }
       }
-      setRenderedHTML(contentEl, renderAssistantContent(assistantText) + renderToolActivity(Array.from(toolActivities.values())));
+      contentEl.innerHTML = renderAssistantContent(assistantText) + renderToolActivity(Array.from(toolActivities.values()));
       if (hasThink) {
         updateThinkSummary(contentEl, typeof thinkElapsed === "number" ? thinkElapsed : null);
         const blocks = contentEl.querySelectorAll(".think-block[data-think=\"true\"]");
@@ -2588,7 +2582,7 @@
 
   async function fetchVideoBlobURL(url) {
     const response = await fetch(normalizeVideoURL(url), {
-      headers: window.GrokToolRequest?.headers?.({ Accept: "video/*" }) || toolAuthHeaders({ Accept: "video/*" }),
+      headers: toolAuthHeaders({ Accept: "video/*" }),
     });
     if (handleUnauthorized(response)) throw new Error("登录已失效");
     if (!response.ok) throw new Error(await response.text() || `HTTP ${response.status}`);

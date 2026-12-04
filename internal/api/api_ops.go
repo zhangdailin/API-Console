@@ -648,14 +648,8 @@ func (a *API) opsChannels(ctx context.Context, since, until time.Time) ([]string
 	}
 	if a.store != nil {
 		if accounts, err := a.store.ListAccounts(ctx); err == nil {
-			for _, acc := range accounts {
-				if acc == nil {
-					continue
-				}
-				name := strings.ToLower(strings.TrimSpace(acc.AccountType))
-				if name != "" {
-					seen[name] = true
-				}
+			for _, name := range alerting.ChannelsForAccounts(accounts) {
+				seen[name] = true
 			}
 		}
 	}

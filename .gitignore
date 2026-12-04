@@ -94,10 +94,6 @@ test/
 .upstream/
 .audit/
 
-
-# Local cross-compiled deploy artifacts (built by the deploy step, not source)
-dist/
-
 # Local operational material: host-access helpers (.tools/askpass.sh holds the
 # deployment host's root password), staged binaries (.deploy-stage/) and
 # one-off analysis dumps. Same reason as .rsh/ below — this directory has no
@@ -115,3 +111,4 @@ function_analysis_report.md
 .mcp.json.backup.*
 .codex/config.toml
 .codex/config.toml.backup.*
+AGENTS.md.backup.*

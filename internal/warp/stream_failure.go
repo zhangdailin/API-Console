@@ -2,6 +2,7 @@ package warp
 
 import (
 	"errors"
+
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/proto"
 )

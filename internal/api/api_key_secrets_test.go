@@ -10,11 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alicebob/miniredis/v2"
 	"orchids-api/internal/config"
 	"orchids-api/internal/middleware"
 	"orchids-api/internal/store"
 	"orchids-api/internal/testutil"
+
+	"github.com/alicebob/miniredis/v2"
 )
 
 func TestKeySecretLifecycleAndAdminAccess(t *testing.T) {

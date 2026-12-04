@@ -1,7 +1,7 @@
 (function () {
  'use strict';
  const base = window.location.origin.replace(/\/$/, '');
-  const el = id => document.getElementById(id);
+  const { el } = ConsoleUI;
   const form = el('keyImportForm');
   if (!form) return;
   const app = el('keyImportApp'), channel = el('keyImportChannel'), key = { value: '' };

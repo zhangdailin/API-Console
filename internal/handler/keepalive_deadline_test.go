@@ -34,7 +34,7 @@ func (w *heartbeatDeadlineWriter) Write(p []byte) (int, error) {
 }
 func TestKeepAliveRefreshesTransportWriteDeadline(t *testing.T) {
 	writer := &heartbeatDeadlineWriter{flushRecorder: newFlushRecorder()}
-	logger := debug.New(false, false)
+	logger := debug.New(false)
 	defer logger.Close()
 	h := newStreamHandler(&config.Config{}, writer, logger, true, adapter.FormatAnthropic)
 	defer h.release()
@@ -58,7 +58,7 @@ func TestKeepAliveRefreshesTransportWriteDeadline(t *testing.T) {
 // Scale only the old deadline down; a heartbeat must replace it before it fires.
 func TestKeepAlivePreventsHTTP2StreamTimeout(t *testing.T) {
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		logger := debug.New(false, false)
+		logger := debug.New(false)
 		defer logger.Close()
 		h := newStreamHandler(&config.Config{}, w, logger, true, adapter.FormatAnthropic)
 		defer h.release()

@@ -1,16 +1,12 @@
 package template
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/alicebob/miniredis/v2"
-
 	"orchids-api/internal/config"
-	"orchids-api/internal/store"
 	"orchids-api/internal/testutil"
 )
 
@@ -18,10 +14,10 @@ func TestAccountLoginTemplateRendersEveryProviderOnce(t *testing.T) {
 	renderer, err := NewRenderer()
 	testutil.NoError(t, err)
 	recorder := httptest.NewRecorder()
-	err = renderer.RenderIndex(recorder, httptest.NewRequest(http.MethodGet, "/?tab=accounts", nil), &config.Config{AdminPath: "/admin"}, nil)
+	err = renderer.RenderIndex(recorder, httptest.NewRequest(http.MethodGet, "/?tab=accounts", nil), &config.Config{AdminPath: "/admin"})
 	testutil.NoError(t, err)
 	page := recorder.Body.String()
-	for _, provider := range []string{"workbuddy", "cline", "grok", "doubao"} {
+	for _, provider := range []string{"workbuddy", "cline", "grok", "doubao", "warp"} {
 		if got := strings.Count(page, `data-login-provider="`+provider+`"`); got != 1 {
 			t.Fatalf("%s login buttons: got %d, want 1", provider, got)
 		}
@@ -29,11 +25,31 @@ func TestAccountLoginTemplateRendersEveryProviderOnce(t *testing.T) {
 			t.Fatalf("%s login groups: got %d, want 1", provider, got)
 		}
 	}
-	for _, id := range []string{"workbuddyLoginStatus", "clineLoginStatus", "grokDeviceLoginStatus", "doubaoLoginStatus", "workbuddyLoginLink", "clineLoginLink", "grokDeviceLoginLink", "doubaoLoginLink"} {
+	for _, id := range []string{
+		"workbuddyLoginStatus", "clineLoginStatus", "grokDeviceLoginStatus", "doubaoLoginStatus", "warpLoginStatus",
+		"workbuddyLoginLink", "clineLoginLink", "grokDeviceLoginLink", "doubaoLoginLink", "warpLoginLink",
+		"warpLoginButton", "warpLoginLinkText", "warpLoginCode",
+	} {
 		if got := strings.Count(page, `id="`+id+`"`); got != 1 {
 			t.Fatalf("%s: got %d, want 1", id, got)
 		}
 	}
+	warpStart := strings.Index(page, `id="warpLoginGroup"`)
+	warpEnd := strings.Index(page, `id="grokSSOImportGroup"`)
+	if warpStart < 0 || warpEnd <= warpStart {
+		t.Fatalf("missing rendered warpLoginGroup section")
+	}
+	warpSection := page[warpStart:warpEnd]
+	for _, want := range []string{
+		"Official Warp browser login",
+		"Sign in with Warp",
+		"app.warp.dev or warp.dev",
+		`data-oauth-open="warpLoginLinkText"`,
+		`data-oauth-copy="warpLoginCode"`,
+	} {
+		testutil.CheckContain(t, warpSection, want)
+	}
+	testutil.MustNotContainAny(t, warpSection, "<input", "<textarea", "<select")
 }
 
 // TestRenderIndexShipsNoCompetingSidebarCount pins the fix for the sidebar that
@@ -42,38 +58,22 @@ func TestAccountLoginTemplateRendersEveryProviderOnce(t *testing.T) {
 // common.js counted a third). The renderer must now ship no number at all, so
 // common.js's single predicate over /api/accounts is the only source.
 func TestRenderIndexShipsNoCompetingSidebarCount(t *testing.T) {
-	mini := miniredis.RunT(t)
-	s, err := store.New(store.Options{RedisAddr: mini.Addr(), RedisPrefix: "template_test:"})
-	testutil.NoError(t, err, "store.New() error = %v")
-	defer func() { _ = s.Close() }()
-
-	accounts := []*store.Account{
-		{AccountType: "grok", CredentialType: "oauth", GrokProvider: "build", Enabled: true},
-		{AccountType: "grok", CredentialType: "oauth", GrokProvider: "build", Enabled: false},
-	}
-	for _, acc := range accounts {
-		testutil.NoError(t, s.CreateAccount(context.Background(), acc), "CreateAccount() error = %v")
-	}
-
 	renderer, err := NewRenderer()
 	testutil.NoError(t, err, "NewRenderer() error = %v")
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/?tab=accounts", nil)
-	testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"}, s), "RenderIndex() error = %v")
+	testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"}), "RenderIndex() error = %v")
 	body := recorder.Body.String()
 	for _, element := range []string{`id="footerTotal"`, `id="footerNormal"`, `id="footerAbnormal"`} {
 		testutil.CheckContain(t, body, element+`>—</span>`)
 	}
-	// A server-side count would have printed the two rows and one disabled row;
-	// neither number may appear.
-	testutil.MustNotContainAny(t, body, `id="footerTotal">2</span>`, `id="footerAbnormal">1</span>`)
 }
 
 func TestTutorialRedirectsToKeys(t *testing.T) {
 	renderer, err := NewRenderer()
 	testutil.NoError(t, err)
 	recorder := httptest.NewRecorder()
-	err = renderer.RenderIndex(recorder, httptest.NewRequest("GET", "/?tab=tutorial", nil), &config.Config{AdminPath: "/console"}, nil)
+	err = renderer.RenderIndex(recorder, httptest.NewRequest("GET", "/?tab=tutorial", nil), &config.Config{AdminPath: "/console"})
 	testutil.NoError(t, err)
 	testutil.Equal(t, recorder.Code, http.StatusSeeOther)
 	testutil.Equal(t, recorder.Header().Get("Location"), "/console/?tab=keys&section=auth")
@@ -97,7 +97,7 @@ func TestPagesRenderOnlyTheirOwnModals(t *testing.T) {
 		t.Run(tt.tab, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodGet, "/?tab="+tt.tab, nil)
-			testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"}, nil), "RenderIndex() error = %v")
+			testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"}), "RenderIndex() error = %v")
 			page := recorder.Body.String()
 			for _, id := range tt.wantIDs {
 				testutil.CheckContain(t, page, `id="`+id+`"`)
@@ -114,7 +114,7 @@ func TestSidebarUsesRealLinks(t *testing.T) {
 	testutil.NoError(t, err, "NewRenderer() error = %v")
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/?tab=ops", nil)
-	testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/console"}, nil), "RenderIndex() error = %v")
+	testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/console"}), "RenderIndex() error = %v")
 	page := recorder.Body.String()
 	for _, tab := range []string{"ops", "logs", "accounts", "keys", "models", "alerts"} {
 		testutil.CheckContain(t, page, `href="/console/?tab=`+tab+`"`)
@@ -141,7 +141,7 @@ func TestEveryPageRendersTheSharedDocumentHead(t *testing.T) {
 	for tab, marker := range pages {
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, "/?tab="+tab, nil)
-		err := renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"}, nil)
+		err := renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"})
 		testutil.CheckNoError(t, err)
 		page := recorder.Body.String()
 		for _, want := range []string{"<!DOCTYPE html>", "/admin/css/main.css?v=", "</head>", `id="` + marker + `"`} {

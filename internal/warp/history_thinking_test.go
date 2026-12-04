@@ -5,10 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
-	"google.golang.org/protobuf/proto"
 	"orchids-api/internal/prompt"
 	"orchids-api/internal/testutil"
+
+	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestHistoricalThinkingIsNotReplayedAsQueryOrToolInput(t *testing.T) {

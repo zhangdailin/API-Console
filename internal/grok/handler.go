@@ -2,7 +2,6 @@ package grok
 
 import (
 	"net/http"
-	"strings"
 	"sync"
 
 	"orchids-api/internal/audit"
@@ -28,7 +27,6 @@ type Handler struct {
 	affinity    grokbase.Affinity
 	replay      map[string]reasoningReplayEntry
 	replayGen   map[string]uint64
-	instanceID  string
 	auditLogger audit.Logger
 	// compactionCode seals and opens gateway-owned remote-v2 compaction state.
 	// Nil (no credential key configured) means the gateway cannot own a summary
@@ -48,10 +46,9 @@ type Handler struct {
 }
 
 type chatAccountSession struct {
-	acc            *store.Account
-	token          string
-	poolCandidates []string
-	release        func()
+	acc     *store.Account
+	token   string
+	release func()
 }
 
 func NewHandler(cfg *config.Config, lb *loadbalancer.LoadBalancer) *Handler {
@@ -62,10 +59,6 @@ func NewHandler(cfg *config.Config, lb *loadbalancer.LoadBalancer) *Handler {
 			ratelimit.ConfigureRedis(lb.Store.RedisClient(), lb.Store.RedisPrefix())
 		}
 	}
-	instanceID := "grok-" + util.RandomHex(16)
-	if cfg != nil && strings.TrimSpace(cfg.DeploymentInstance) != "" {
-		instanceID = strings.TrimSpace(cfg.DeploymentInstance)
-	}
 	h := &Handler{
 		base:        grokbase.NewAccountTracker(lb),
 		cfg:         cfg,
@@ -74,7 +67,6 @@ func NewHandler(cfg *config.Config, lb *loadbalancer.LoadBalancer) *Handler {
 		connTracker: loadbalancer.NewMemoryConnTracker(),
 		replay:      make(map[string]reasoningReplayEntry),
 		replayGen:   make(map[string]uint64),
-		instanceID:  instanceID,
 		auditLogger: audit.NewNopLogger(),
 		web:         web.NewHandler(cfg, lb),
 	}

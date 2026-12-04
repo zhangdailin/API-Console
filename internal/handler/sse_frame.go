@@ -125,12 +125,12 @@ func canAppendJSONRawString(value string) bool {
 }
 
 // appendJSONBytes appends value to dst as a quoted JSON string literal.
-func appendJSONBytes(dst []byte, value string) ([]byte, error) {
+func appendJSONBytes(dst []byte, value string) []byte {
 	if canAppendJSONRawString(value) {
 		dst = append(dst, '"')
 		dst = append(dst, value...)
 		dst = append(dst, '"')
-		return dst, nil
+		return dst
 	}
 
 	originLen := len(dst)
@@ -173,11 +173,8 @@ func appendJSONBytes(dst []byte, value string) ([]byte, error) {
 			// that here would mean reimplementing the decoder's error policy. Hand
 			// the whole value over instead.
 			dst = dst[:originLen]
-			quoted, err := json.Marshal(value)
-			if err != nil {
-				return nil, err
-			}
-			return append(dst, quoted...), nil
+			quoted, _ := json.Marshal(value)
+			return append(dst, quoted...)
 		}
 		if r == '\u2028' || r == '\u2029' {
 			if start < i {
@@ -198,120 +195,74 @@ func appendJSONBytes(dst []byte, value string) ([]byte, error) {
 		dst = append(dst, value[start:]...)
 	}
 	dst = append(dst, '"')
-	return dst, nil
+	return dst
 }
 
-func appendSSEContentBlockStartToolUse(dst []byte, index int, id, name string) ([]byte, error) {
+func appendSSEContentBlockStartToolUse(dst []byte, index int, id, name string) []byte {
 	dst = append(dst, `{"type":"content_block_start","index":`...)
 	dst = strconv.AppendInt(dst, int64(index), 10)
 	dst = append(dst, `,"content_block":{"type":"tool_use","id":`...)
-	var err error
-	dst, err = appendJSONBytes(dst, id)
-	if err != nil {
-		return nil, err
-	}
+	dst = appendJSONBytes(dst, id)
 	dst = append(dst, `,"name":`...)
-	dst, err = appendJSONBytes(dst, name)
-	if err != nil {
-		return nil, err
-	}
-	dst = append(dst, `,"input":{}}}`...)
-	return dst, nil
+	dst = appendJSONBytes(dst, name)
+	return append(dst, `,"input":{}}}`...)
 }
 
-func appendSSEMessageStart(dst []byte, msgID, model string, inputTokens, outputTokens int) ([]byte, error) {
+func appendSSEMessageStart(dst []byte, msgID, model string, inputTokens, outputTokens int) []byte {
 	dst = append(dst, `{"type":"message_start","message":{"id":`...)
-	var err error
-	dst, err = appendJSONBytes(dst, msgID)
-	if err != nil {
-		return nil, err
-	}
+	dst = appendJSONBytes(dst, msgID)
 	dst = append(dst, `,"type":"message","role":"assistant","content":[],"model":`...)
-	dst, err = appendJSONBytes(dst, model)
-	if err != nil {
-		return nil, err
-	}
+	dst = appendJSONBytes(dst, model)
 	dst = append(dst, `,"usage":{"input_tokens":`...)
 	dst = strconv.AppendInt(dst, int64(inputTokens), 10)
 	dst = append(dst, `,"output_tokens":`...)
 	dst = strconv.AppendInt(dst, int64(outputTokens), 10)
-	dst = append(dst, `}}}`...)
-	return dst, nil
+	return append(dst, `}}}`...)
 }
 
-func appendSSEContentBlockStartText(dst []byte, index int) ([]byte, error) {
+func appendSSEContentBlockStartText(dst []byte, index int) []byte {
 	dst = append(dst, `{"type":"content_block_start","index":`...)
 	dst = strconv.AppendInt(dst, int64(index), 10)
-	dst = append(dst, `,"content_block":{"type":"text","text":""}}`...)
-	return dst, nil
+	return append(dst, `,"content_block":{"type":"text","text":""}}`...)
 }
 
-func appendSSEContentBlockString(dst []byte, index int, frame, field, value string) ([]byte, error) {
+func appendSSEContentBlockString(dst []byte, index int, frame, field, value string) []byte {
 	dst = append(dst, frame...)
 	dst = strconv.AppendInt(dst, int64(index), 10)
-	dst, err := appendJSONBytes(append(dst, field...), value)
-	if err != nil {
-		return nil, err
-	}
-	return append(dst, '}', '}'), nil
+	dst = appendJSONBytes(append(dst, field...), value)
+	return append(dst, '}', '}')
 }
 
 const sseDeltaIndex = `{"type":"content_block_delta","index":`
 
-func appendSSEContentBlockStartThinking(dst []byte, index int, signature string) ([]byte, error) {
+func appendSSEContentBlockStartThinking(dst []byte, index int, signature string) []byte {
 	return appendSSEContentBlockString(dst, index, `{"type":"content_block_start","index":`, `,"content_block":{"type":"thinking","thinking":"","signature":`, signature)
 }
 
-func appendSSEContentBlockDeltaInputJSON(dst []byte, index int, partialJSON string) ([]byte, error) {
+func appendSSEContentBlockDeltaInputJSON(dst []byte, index int, partialJSON string) []byte {
 	return appendSSEContentBlockString(dst, index, sseDeltaIndex, `,"delta":{"type":"input_json_delta","partial_json":`, partialJSON)
 }
 
-func appendSSEContentBlockDeltaText(dst []byte, index int, text string) ([]byte, error) {
+func appendSSEContentBlockDeltaText(dst []byte, index int, text string) []byte {
 	return appendSSEContentBlockString(dst, index, sseDeltaIndex, `,"delta":{"type":"text_delta","text":`, text)
 }
 
-func appendSSEContentBlockDeltaThinking(dst []byte, index int, thinking string) ([]byte, error) {
+func appendSSEContentBlockDeltaThinking(dst []byte, index int, thinking string) []byte {
 	return appendSSEContentBlockString(dst, index, sseDeltaIndex, `,"delta":{"type":"thinking_delta","thinking":`, thinking)
 }
 
-func appendSSEContentBlockStop(dst []byte, index int) ([]byte, error) {
+func appendSSEContentBlockStop(dst []byte, index int) []byte {
 	dst = append(dst, `{"type":"content_block_stop","index":`...)
 	dst = strconv.AppendInt(dst, int64(index), 10)
-	dst = append(dst, '}')
-	return dst, nil
+	return append(dst, '}')
 }
 
-func appendSSEMessageDelta(dst []byte, stopReason string, outputTokens int) ([]byte, error) {
+func appendSSEMessageDelta(dst []byte, stopReason string, outputTokens int) []byte {
 	dst = append(dst, `{"type":"message_delta","delta":{"stop_reason":`...)
-	var err error
-	dst, err = appendJSONBytes(dst, stopReason)
-	if err != nil {
-		return nil, err
-	}
+	dst = appendJSONBytes(dst, stopReason)
 	dst = append(dst, `},"usage":{"output_tokens":`...)
 	dst = strconv.AppendInt(dst, int64(outputTokens), 10)
-	dst = append(dst, `}}`...)
-	return dst, nil
-}
-
-func marshalSSEMessageStartBytes(msgID, model string, inputTokens, outputTokens int) ([]byte, error) {
-	return appendSSEMessageStart(make([]byte, 0, 192+len(msgID)+len(model)), msgID, model, inputTokens, outputTokens)
-}
-
-func marshalSSEContentBlockStartTextBytes(index int) ([]byte, error) {
-	return appendSSEContentBlockStartText(make([]byte, 0, 96), index)
-}
-
-func marshalSSEContentBlockDeltaTextBytes(index int, text string) ([]byte, error) {
-	return appendSSEContentBlockDeltaText(make([]byte, 0, 80+len(text)), index, text)
-}
-
-func marshalSSEContentBlockStopBytes(index int) ([]byte, error) {
-	return appendSSEContentBlockStop(make([]byte, 0, 48), index)
-}
-
-func marshalSSEMessageDeltaBytes(stopReason string, outputTokens int) ([]byte, error) {
-	return appendSSEMessageDelta(make([]byte, 0, 88+len(stopReason)), stopReason, outputTokens)
+	return append(dst, `}}`...)
 }
 
 // appendAnthropicError renders the Anthropic protocol's in-band failure event.
@@ -321,46 +272,24 @@ func marshalSSEMessageDeltaBytes(stopReason string, outputTokens int) ([]byte, e
 // stream has sent its message_start: the HTTP status is already 200 and can never
 // be revisited, so a stream that invents an assistant message saying "the accounts
 // have exhausted their quota" is indistinguishable from one that answered.
-func appendAnthropicError(dst []byte, code, message string) ([]byte, error) {
+func appendAnthropicError(dst []byte, code, message string) []byte {
 	dst = append(dst, `{"type":"error","error":{"type":`...)
-	var err error
-	if dst, err = appendJSONBytes(dst, code); err != nil {
-		return nil, err
-	}
+	dst = appendJSONBytes(dst, code)
 	dst = append(dst, `,"message":`...)
-	if dst, err = appendJSONBytes(dst, message); err != nil {
-		return nil, err
-	}
-	dst = append(dst, `}}`...)
-	return dst, nil
-}
-
-func marshalAnthropicErrorBytes(code, message string) ([]byte, error) {
-	return appendAnthropicError(make([]byte, 0, 64+len(code)+len(message)), code, message)
+	dst = appendJSONBytes(dst, message)
+	return append(dst, `}}`...)
 }
 
 // appendOpenAIError renders the failure an OpenAI-compatible stream client looks
 // for: a single data frame whose payload is an error object. The terminal [DONE]
 // sentinel follows it, so a client that reads to the end of the stream terminates
 // instead of waiting for a chunk that will never come.
-func appendOpenAIError(dst []byte, code, message string) ([]byte, error) {
+func appendOpenAIError(dst []byte, code, message string) []byte {
 	dst = append(dst, `{"error":{"message":`...)
-	var err error
-	if dst, err = appendJSONBytes(dst, message); err != nil {
-		return nil, err
-	}
+	dst = appendJSONBytes(dst, message)
 	dst = append(dst, `,"type":`...)
-	if dst, err = appendJSONBytes(dst, code); err != nil {
-		return nil, err
-	}
+	dst = appendJSONBytes(dst, code)
 	dst = append(dst, `,"code":`...)
-	if dst, err = appendJSONBytes(dst, code); err != nil {
-		return nil, err
-	}
-	dst = append(dst, `}}`...)
-	return dst, nil
-}
-
-func marshalOpenAIErrorBytes(code, message string) ([]byte, error) {
-	return appendOpenAIError(make([]byte, 0, 96+len(code)+len(message)), code, message)
+	dst = appendJSONBytes(dst, code)
+	return append(dst, `}}`...)
 }

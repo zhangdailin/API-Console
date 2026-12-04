@@ -99,10 +99,10 @@ func TestProviderClientWritesRotatedCredentialsBack(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 
 	acc := &store.Account{AccountType: "workbuddy", WorkBuddyAccessToken: "access", WorkBuddyUID: "uid"}
-	withStore, ok := newProviderClient(acc, &config.Config{}, s).(*Client)
+	withStore, ok := spec().NewClient(acc, &config.Config{}, s).(*Client)
 	testutil.True(t, ok, "the port must return this package's client")
 	testutil.True(t, withStore.accountStore != nil, "a client built with a store must hold it")
 
-	withoutStore := newProviderClient(acc, &config.Config{}, nil).(*Client)
+	withoutStore := spec().NewClient(acc, &config.Config{}, nil).(*Client)
 	testutil.True(t, withoutStore.accountStore == nil, "a nil store must not become a non-nil interface")
 }

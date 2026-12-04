@@ -318,7 +318,7 @@ func TestRunChatCreatesFreshWireIdentityForRepeatedConversation(t *testing.T) {
 	client := NewFromAccount(&store.Account{WorkBuddyUID: "uid-1", WorkBuddyAccessToken: "access", WorkBuddyExpiresAt: time.Now().Add(time.Hour)}, nil)
 	client.baseURL = srv.URL
 	client.httpClient = srv.Client()
-	payload := upstream.UpstreamRequest{Model: "hy3", ConversationID: "client-conversation", RequestID: "client-request", TraceID: "client-trace", Messages: []prompt.Message{userMessage(t, "hi")}}
+	payload := upstream.UpstreamRequest{Model: "hy3", ConversationID: "client-conversation", RequestID: "client-request", Messages: []prompt.Message{userMessage(t, "hi")}}
 	for range 2 {
 		if err := client.runChat(context.Background(), payload, time.Second, nil, nil); err == nil {
 			t.Fatal("upstream refusal was lost")

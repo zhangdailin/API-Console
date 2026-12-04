@@ -1,29 +1,15 @@
 package handler
 
 import (
+	"encoding/json"
 	"strings"
 
-	"encoding/json"
+	"orchids-api/internal/adapter"
 )
 
 func mapStopReasonToOpenAIFinishReason(stopReason string) *string {
-	switch strings.TrimSpace(stopReason) {
-	case "", "end_turn", "stop":
-		reason := "stop"
-		return &reason
-	case "tool_use":
-		reason := "tool_calls"
-		return &reason
-	case "max_tokens":
-		reason := "length"
-		return &reason
-	case "refusal":
-		reason := "content_filter"
-		return &reason
-	default:
-		reason := stopReason
-		return &reason
-	}
+	reason := adapter.OpenAIFinishReason(stopReason)
+	return &reason
 }
 
 func buildOpenAINonStreamResponse(sh *streamHandler, model string, stopReason string) openAINonStreamResponse {

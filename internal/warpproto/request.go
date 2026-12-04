@@ -1,6 +1,52 @@
 package warpproto
 
-import warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
+import (
+	"net/http"
+	"net/url"
+	"regexp"
+
+	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
+)
+
+// ClientVersion is the pinned Warp client release string shared by the gateway
+// and standalone verification tooling.
+const ClientVersion = "v0.2026.08.19.08.15.stable_01"
+
+var modelIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
+
+// ValidModelID reports whether id matches the Warp model identifier grammar.
+func ValidModelID(id string) bool {
+	return modelIDPattern.MatchString(id)
+}
+
+// ValidVerificationURL accepts only official HTTPS Warp verification links
+// without user credentials, custom ports, or fragments.
+func ValidVerificationURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.User == nil && u.Port() == "" &&
+		(u.Hostname() == "app.warp.dev" || u.Hostname() == "warp.dev") && u.Fragment == ""
+}
+
+// ApplyClientHeaders sets the common Warp HTTP client headers.
+func ApplyClientHeaders(header http.Header, contentType, token string) {
+	header.Set("Content-Type", contentType)
+	header.Set("Accept", "application/json")
+	header.Set("X-Warp-Client-ID", "warp-app")
+	header.Set("X-Warp-OS-Category", "Linux")
+	header.Set("X-Warp-OS-Name", "Linux")
+	header.Set("User-Agent", "")
+	if token != "" {
+		header.Set("Authorization", "Bearer "+token)
+	}
+}
+
+// GraphQLRequestContext returns the standard Warp GraphQL requestContext object.
+func GraphQLRequestContext() map[string]any {
+	return map[string]any{
+		"clientContext": map[string]any{"version": ClientVersion},
+		"osContext":     map[string]any{"category": "Linux", "name": "Linux", "version": "", "linuxKernelVersion": nil},
+	}
+}
 
 // TextSettings disables platform execution and keeps a nonempty passive tool fence.
 func TextSettings(model string) *warpapi.Request_Settings {

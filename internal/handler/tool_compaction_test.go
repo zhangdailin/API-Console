@@ -85,43 +85,31 @@ func BenchmarkEstimateToolsTokens(b *testing.B) {
 	}
 }
 
-func TestDeclaredToolNames_EmptyAndNoValidDeclarations(t *testing.T) {
+func TestSetAllowedTools_EmptyAndNoValidDeclarations(t *testing.T) {
 	for _, tools := range [][]any{
 		nil,
 		{},
 		{map[string]any{"name": "  "}, map[string]any{"description": "missing name"}},
 	} {
-		got := declaredToolNames(tools)
-		testutil.Falsef(t, got != nil, "declaredToolNames(%#v) = %#v, want nil", tools, got)
+		sh := &streamHandler{allowedToolNames: map[string]struct{}{"stale": {}}}
+		sh.setAllowedTools(tools)
+		testutil.Equal(t, len(sh.allowedToolNames), 0)
 	}
 }
 
-func TestDeclaredToolNames_PreservesExactNames(t *testing.T) {
+func TestSetAllowedTools_PreservesExactNamesAndAliases(t *testing.T) {
 	tools := []any{
 		map[string]any{"name": " Agent "},
-		map[string]any{"name": "task"},
+		map[string]any{"type": "function", "function": map[string]any{"name": "task"}},
 		map[string]any{"name": "WEB_SEARCH"},
 		map[string]any{"name": "web_search"},
-	}
-	got := declaredToolNames(tools)
-	want := []string{"Agent", "task", "WEB_SEARCH", "web_search"}
-	testutil.Equal(t, len(got), len(want))
-	for i := range want {
-		testutil.Equal(t, got[i], want[i])
-	}
-}
-
-func TestDeclaredToolNames_KeepCustomAndCanonicalAliases(t *testing.T) {
-	tools := []any{
-		map[string]any{"name": "workspace_search"},
-		map[string]any{"name": "read_files"},
 		map[string]any{"name": "Read"},
 	}
-
-	got := declaredToolNames(tools)
-	want := []string{"workspace_search", "read_files", "Read"}
-	testutil.Equal(t, len(got), len(want))
-	for i := range want {
-		testutil.Equal(t, got[i], want[i])
+	sh := &streamHandler{allowedToolNames: map[string]struct{}{}}
+	sh.setAllowedTools(tools)
+	for _, name := range []string{"Agent", "task", "WEB_SEARCH", "web_search", "Read"} {
+		_, ok := sh.allowedToolNames[name]
+		testutil.True(t, ok, "expected allowed tool "+name)
 	}
+	testutil.Equal(t, len(sh.allowedToolNames), 5)
 }

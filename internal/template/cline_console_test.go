@@ -15,7 +15,7 @@ func TestAccountModalOffersClineLogin(t *testing.T) {
 	testutil.NoError(t, err, "NewRenderer() error = %v")
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/?tab=accounts", nil)
-	testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"}, nil), "RenderIndex() error = %v")
+	testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"}), "RenderIndex() error = %v")
 	page := recorder.Body.String()
 	for _, want := range []string{
 		`id="clineLoginGroup"`,
@@ -32,7 +32,7 @@ func TestModelModalOffersClineChannel(t *testing.T) {
 	testutil.NoError(t, err, "NewRenderer() error = %v")
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/?tab=models", nil)
-	testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"}, nil), "RenderIndex() error = %v")
+	testutil.NoError(t, renderer.RenderIndex(recorder, request, &config.Config{AdminPath: "/admin"}), "RenderIndex() error = %v")
 	page := recorder.Body.String()
 	testutil.CheckFalse(t, !strings.Contains(page, `provider-registry.js`) || !strings.Contains(page, `id="modelChannel"`), "the model modal is not wired to the shared provider registry")
 }

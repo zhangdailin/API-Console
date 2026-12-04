@@ -28,7 +28,6 @@ func TestLive_StartAuthLogin(t *testing.T) {
 		t.Skip("set WB_LIVE=1 to talk to the real Workbuddy authorization service")
 	}
 	client := workbuddy.NewFromAccount(nil, nil)
-	defer client.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

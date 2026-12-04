@@ -10,6 +10,7 @@ import (
 	"orchids-api/internal/config"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/warpproto"
 )
 
 var (
@@ -29,8 +30,7 @@ type device struct {
 }
 
 func validVerificationURL(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.User == nil && u.Port() == "" && (u.Hostname() == "app.warp.dev" || u.Hostname() == "warp.dev") && u.Fragment == ""
+	return warpproto.ValidVerificationURL(raw)
 }
 func loginPort() *provider.Login {
 	return &provider.Login{

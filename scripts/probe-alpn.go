@@ -15,7 +15,7 @@ import (
 )
 
 func probe(rawURL string) error {
-	transport := httpclient.GetSharedHTTPClientWithHTTP2("alpn-probe", 10*time.Second, nil, true).Transport.(*http.Transport).Clone()
+	transport := httpclient.GetSharedHTTPClientWithLimits("alpn-probe", 10*time.Second, nil, true, nil).Transport.(*http.Transport).Clone()
 	defer transport.CloseIdleConnections()
 	if rawURL == "" {
 		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

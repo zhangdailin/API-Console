@@ -13,6 +13,7 @@ import (
 
 	"orchids-api/internal/httpclient"
 	"orchids-api/internal/upstream"
+	"orchids-api/internal/util"
 )
 
 const (
@@ -106,7 +107,7 @@ func buildMediaPayload(req mediaRequest, refs []map[string]any) map[string]any {
 			"use_deep_think": false, "use_auto_cot": false, "resend_for_regen": false, "enable_commerce_credit": false,
 		},
 		"evaluate_option":       map[string]string{"web_ab_params": ""},
-		"local_conversation_id": randomUUID(), "local_message_id": randomUUID(),
+		"local_conversation_id": util.RandomUUID(), "local_message_id": util.RandomUUID(),
 	}
 }
 
@@ -245,8 +246,8 @@ func safeMediaURL(raw any) string {
 func parseGeneratedMedia(item map[string]any, video bool) generatedMedia {
 	m := generatedMedia{Width: int(mediaNumber(item["width"])), Height: int(mediaNumber(item["height"]))}
 	if video {
-		m.URL = first(safeMediaURL(item["video_url"]), safeMediaURL(item["url"]))
-		m.CoverURL = first(safeMediaURL(item["cover_url"]), safeMediaURL(mediaObject(item["cover"])["url"]))
+		m.URL = util.FirstNonEmpty(safeMediaURL(item["video_url"]), safeMediaURL(item["url"]))
+		m.CoverURL = util.FirstNonEmpty(safeMediaURL(item["cover_url"]), safeMediaURL(mediaObject(item["cover"])["url"]))
 		m.Duration = mediaNumber(item["duration"])
 		if m.URL == "" {
 			variants := mediaObject(mediaObject(item["video_model"])["video_list"])

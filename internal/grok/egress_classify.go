@@ -77,7 +77,7 @@ func ClassifyUpstreamError(err error) UpstreamErrorKind {
 		return UpstreamErrorUnknown
 	}
 	if typed, ok := errors.AsType[*grokUpstreamError](err); ok {
-		return ClassifyUpstreamResponse(typed.status, typed.header, []byte(typed.body))
+		return ClassifyUpstreamResponse(typed.Status, typed.Header, []byte(typed.Body))
 	}
 	return UpstreamErrorUnknown
 }

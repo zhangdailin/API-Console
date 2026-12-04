@@ -1,5 +1,5 @@
 (() => {
-  const { make, attach } = ConsoleUI;
+  const { el: $, make, attach } = ConsoleUI;
   const batchSize = () => Math.max(1, Math.min(6, Number(document.getElementById("imagineCount")?.value) || 6));
   const STORAGE_KEY = "grok_tools_ui_v1";
   let imageModels = [];
@@ -41,10 +41,6 @@
     editFileNames: [],
     editUploadVersion: 0,
   };
-
-  function $(id) {
-    return document.getElementById(id);
-  }
 
   function toast(message, type = "info") {
     if (typeof state.showToast === "function") state.showToast(message, type);

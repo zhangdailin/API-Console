@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"strings"
-
 	"encoding/json"
 	"orchids-api/internal/prompt"
 
@@ -15,24 +13,6 @@ type inputTokenBreakdown struct {
 	HistoryTokens       int
 	ToolsTokens         int
 	Total               int
-}
-
-func estimateInputTokenBreakdown(promptText string, tools []any) inputTokenBreakdown {
-	var bd inputTokenBreakdown
-	promptTokens := tiktoken.EstimateTextTokens(promptText)
-	sysText := extractTaggedContent(promptText, "sys")
-	if sysText == "" {
-		sysText = extractTaggedContent(promptText, "system_context")
-	}
-	sysTokens := min(tiktoken.EstimateTextTokens(sysText), promptTokens)
-
-	bd.SystemContextTokens = sysTokens
-	bd.BasePromptTokens = promptTokens - sysTokens
-
-	bd.ToolsTokens = estimateToolsTokens(tools)
-
-	bd.Total = bd.BasePromptTokens + bd.SystemContextTokens + bd.HistoryTokens + bd.ToolsTokens
-	return bd
 }
 
 // estimateRequestTokenBreakdown covers the complete conversational input rather
@@ -55,6 +35,10 @@ func estimateRequestTokenBreakdown(req ClaudeRequest) inputTokenBreakdown {
 	}
 	bd.ToolsTokens = estimateToolsTokens(req.Tools)
 	bd.Total = bd.BasePromptTokens + bd.SystemContextTokens + bd.HistoryTokens + bd.ToolsTokens
+	if bd.Total <= 0 {
+		bd.BasePromptTokens = 1
+		bd.Total = 1
+	}
 	return bd
 }
 
@@ -81,23 +65,4 @@ func estimateMessageContentTokens(content prompt.MessageContent) int {
 		}
 	}
 	return total
-}
-
-func extractTaggedContent(text string, tag string) string {
-	if text == "" || tag == "" {
-		return ""
-	}
-	startTag := "<" + tag + ">"
-	endTag := "</" + tag + ">"
-
-	start := strings.Index(text, startTag)
-	if start == -1 {
-		return ""
-	}
-	start += len(startTag)
-	end := strings.Index(text[start:], endTag)
-	if end == -1 {
-		return ""
-	}
-	return strings.TrimSpace(text[start : start+end])
 }

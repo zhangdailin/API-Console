@@ -52,8 +52,7 @@ func (r *flushRecorder) Flush()                      { r.flushes++ }
 func TestMarshalSSEPayloads_ManualJSONEscapes(t *testing.T) {
 	newline := string(byte('\n'))
 	expectedText := "he" + "\"" + "llo" + newline + "next"
-	raw, err := marshalSSEContentBlockDeltaTextBytes(7, expectedText)
-	testutil.NoError(t, err, "marshal text delta: %v")
+	raw := appendSSEContentBlockDeltaText(nil, 7, expectedText)
 	var delta map[string]any
 	testutil.NoError(t, json.Unmarshal(raw, &delta), "unmarshal text delta: %v")
 	testutil.Equal(t, int(delta["index"].(float64)), 7)
@@ -63,8 +62,7 @@ func TestMarshalSSEPayloads_ManualJSONEscapes(t *testing.T) {
 
 	expectedToolID := `tool_"1`
 	expectedToolName := "Wr" + newline + "ite"
-	raw, err = appendSSEContentBlockStartToolUse(nil, 3, expectedToolID, expectedToolName)
-	testutil.NoError(t, err, "marshal tool start: %v")
+	raw = appendSSEContentBlockStartToolUse(nil, 3, expectedToolID, expectedToolName)
 	var startPayload map[string]any
 	testutil.NoError(t, json.Unmarshal(raw, &startPayload), "unmarshal tool start: %v")
 	contentBlock := startPayload["content_block"].(map[string]any)
@@ -72,8 +70,7 @@ func TestMarshalSSEPayloads_ManualJSONEscapes(t *testing.T) {
 	testutil.EqualAny(t, contentBlock["name"], expectedToolName)
 
 	expectedSignature := "sig\"" + newline + "next"
-	rawBytes, err := appendSSEContentBlockStartThinking(nil, 4, expectedSignature)
-	testutil.NoError(t, err, "marshal thinking start: %v")
+	rawBytes := appendSSEContentBlockStartThinking(nil, 4, expectedSignature)
 	var thinkingStartPayload map[string]any
 	testutil.NoError(t, json.Unmarshal(rawBytes, &thinkingStartPayload), "unmarshal thinking start: %v")
 	thinkingBlock := thinkingStartPayload["content_block"].(map[string]any)
@@ -81,8 +78,7 @@ func TestMarshalSSEPayloads_ManualJSONEscapes(t *testing.T) {
 	testutil.EqualAny(t, thinkingBlock["signature"], expectedSignature)
 
 	expectedPartialJSON := "{\"path\":\"a.txt\",\"content\":\"he\\\"llo" + newline + "next\"}"
-	rawBytes, err = appendSSEContentBlockDeltaInputJSON(nil, 5, expectedPartialJSON)
-	testutil.NoError(t, err, "marshal input_json delta: %v")
+	rawBytes = appendSSEContentBlockDeltaInputJSON(nil, 5, expectedPartialJSON)
 	var inputJSONPayload map[string]any
 	testutil.NoError(t, json.Unmarshal(rawBytes, &inputJSONPayload), "unmarshal input_json delta: %v")
 	inputDelta := inputJSONPayload["delta"].(map[string]any)
@@ -90,16 +86,14 @@ func TestMarshalSSEPayloads_ManualJSONEscapes(t *testing.T) {
 	testutil.EqualAny(t, inputDelta["partial_json"], expectedPartialJSON)
 
 	expectedStopReason := "tool_\"use" + newline + "next"
-	rawBytes, err = marshalSSEMessageDeltaBytes(expectedStopReason, 42)
-	testutil.NoError(t, err, "marshal message delta: %v")
+	rawBytes = appendSSEMessageDelta(nil, expectedStopReason, 42)
 	var msg map[string]any
 	testutil.NoError(t, json.Unmarshal(rawBytes, &msg), "unmarshal message delta: %v")
 	testutil.Equal(t, msg["type"], "message_delta")
 	testutil.EqualAny(t, msg["delta"].(map[string]any)["stop_reason"], expectedStopReason)
 	testutil.Equal(t, int(msg["usage"].(map[string]any)["output_tokens"].(float64)), 42)
 
-	msgStartRaw, err := marshalSSEMessageStartBytes("msg_123", "claude-test", 12, 0)
-	testutil.NoError(t, err, "marshal message start: %v")
+	msgStartRaw := appendSSEMessageStart(nil, "msg_123", "claude-test", 12, 0)
 	var msgStart map[string]any
 	testutil.NoError(t, json.Unmarshal(msgStartRaw, &msgStart), "unmarshal message start: %v")
 	testutil.Equal(t, msgStart["type"], "message_start")
@@ -111,15 +105,13 @@ func TestMarshalSSEPayloads_ManualJSONEscapes(t *testing.T) {
 	testutil.Equal(t, int(usageObj["output_tokens"].(float64)), 0)
 
 	plainText := "hello ??"
-	rawBytes, err = marshalSSEContentBlockDeltaTextBytes(9, plainText)
-	testutil.NoError(t, err, "marshal plain text delta: %v")
+	rawBytes = appendSSEContentBlockDeltaText(nil, 9, plainText)
 	var plainDelta map[string]any
 	testutil.NoError(t, json.Unmarshal(rawBytes, &plainDelta), "unmarshal plain text delta: %v")
 	testutil.EqualAny(t, plainDelta["delta"].(map[string]any)["text"], plainText)
 
 	htmlEscaped := "<tag>&\u2028\u2029"
-	rawBytes, err = marshalSSEContentBlockDeltaTextBytes(10, htmlEscaped)
-	testutil.NoError(t, err, "marshal html escaped delta: %v")
+	rawBytes = appendSSEContentBlockDeltaText(nil, 10, htmlEscaped)
 	testutil.Falsef(t, !bytes.Contains(rawBytes, []byte("\\u003c")) || !bytes.Contains(rawBytes, []byte("\\u003e")) || !bytes.Contains(rawBytes, []byte("\\u0026")), "expected html-sensitive bytes to be escaped, got: %s", rawBytes)
 	testutil.Falsef(t, !bytes.Contains(rawBytes, []byte("\\u2028")) || !bytes.Contains(rawBytes, []byte("\\u2029")), "expected line separator bytes to be escaped, got: %s", rawBytes)
 	var escapedDelta map[string]any
@@ -130,72 +122,60 @@ func TestMarshalSSEPayloads_ManualJSONEscapes(t *testing.T) {
 func TestAppendSSEPayloadBuildersMatchMarshal(t *testing.T) {
 	tests := []struct {
 		name     string
-		marshal  func() ([]byte, error)
-		appendTo func([]byte) ([]byte, error)
+		marshal  func() []byte
+		appendTo func([]byte) []byte
 	}{
 		{
-			name:    "tool start",
-			marshal: func() ([]byte, error) { return appendSSEContentBlockStartToolUse(nil, 3, `tool_"1`, "Wr\nite") },
-			appendTo: func(dst []byte) ([]byte, error) {
-				return appendSSEContentBlockStartToolUse(dst, 3, `tool_"1`, "Wr\nite")
-			},
+			name:     "tool start",
+			marshal:  func() []byte { return appendSSEContentBlockStartToolUse(nil, 3, `tool_"1`, "Wr\nite") },
+			appendTo: func(dst []byte) []byte { return appendSSEContentBlockStartToolUse(dst, 3, `tool_"1`, "Wr\nite") },
 		},
 		{
 			name:     "text start",
-			marshal:  func() ([]byte, error) { return marshalSSEContentBlockStartTextBytes(4) },
-			appendTo: func(dst []byte) ([]byte, error) { return appendSSEContentBlockStartText(dst, 4) },
+			marshal:  func() []byte { return appendSSEContentBlockStartText(nil, 4) },
+			appendTo: func(dst []byte) []byte { return appendSSEContentBlockStartText(dst, 4) },
 		},
 		{
-			name:    "thinking start",
-			marshal: func() ([]byte, error) { return appendSSEContentBlockStartThinking(nil, 5, "sig\n123") },
-			appendTo: func(dst []byte) ([]byte, error) {
-				return appendSSEContentBlockStartThinking(dst, 5, "sig\n123")
-			},
+			name:     "thinking start",
+			marshal:  func() []byte { return appendSSEContentBlockStartThinking(nil, 5, "sig\n123") },
+			appendTo: func(dst []byte) []byte { return appendSSEContentBlockStartThinking(dst, 5, "sig\n123") },
 		},
 		{
 			name: "input json delta",
-			marshal: func() ([]byte, error) {
+			marshal: func() []byte {
 				return appendSSEContentBlockDeltaInputJSON(nil, 6, `{"path":"a.txt","content":"he\"llo"}`)
 			},
-			appendTo: func(dst []byte) ([]byte, error) {
+			appendTo: func(dst []byte) []byte {
 				return appendSSEContentBlockDeltaInputJSON(dst, 6, `{"path":"a.txt","content":"he\"llo"}`)
 			},
 		},
 		{
-			name:    "text delta",
-			marshal: func() ([]byte, error) { return marshalSSEContentBlockDeltaTextBytes(7, "hello\nworld") },
-			appendTo: func(dst []byte) ([]byte, error) {
-				return appendSSEContentBlockDeltaText(dst, 7, "hello\nworld")
-			},
+			name:     "text delta",
+			marshal:  func() []byte { return appendSSEContentBlockDeltaText(nil, 7, "hello\nworld") },
+			appendTo: func(dst []byte) []byte { return appendSSEContentBlockDeltaText(dst, 7, "hello\nworld") },
 		},
 		{
-			name:    "thinking delta",
-			marshal: func() ([]byte, error) { return appendSSEContentBlockDeltaThinking(nil, 8, "step <1>") },
-			appendTo: func(dst []byte) ([]byte, error) {
-				return appendSSEContentBlockDeltaThinking(dst, 8, "step <1>")
-			},
+			name:     "thinking delta",
+			marshal:  func() []byte { return appendSSEContentBlockDeltaThinking(nil, 8, "step <1>") },
+			appendTo: func(dst []byte) []byte { return appendSSEContentBlockDeltaThinking(dst, 8, "step <1>") },
 		},
 		{
 			name:     "block stop",
-			marshal:  func() ([]byte, error) { return marshalSSEContentBlockStopBytes(9) },
-			appendTo: func(dst []byte) ([]byte, error) { return appendSSEContentBlockStop(dst, 9) },
+			marshal:  func() []byte { return appendSSEContentBlockStop(nil, 9) },
+			appendTo: func(dst []byte) []byte { return appendSSEContentBlockStop(dst, 9) },
 		},
 		{
-			name:    "message delta",
-			marshal: func() ([]byte, error) { return marshalSSEMessageDeltaBytes("tool_use\nnext", 42) },
-			appendTo: func(dst []byte) ([]byte, error) {
-				return appendSSEMessageDelta(dst, "tool_use\nnext", 42)
-			},
+			name:     "message delta",
+			marshal:  func() []byte { return appendSSEMessageDelta(nil, "tool_use\nnext", 42) },
+			appendTo: func(dst []byte) []byte { return appendSSEMessageDelta(dst, "tool_use\nnext", 42) },
 		},
 	}
 
 	buf := make([]byte, 0, 256)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			want, err := tt.marshal()
-			testutil.NoError(t, err, "marshal: %v")
-			got, err := tt.appendTo(buf[:0])
-			testutil.NoError(t, err, "append: %v")
+			want := tt.marshal()
+			got := tt.appendTo(buf[:0])
 			testutil.Falsef(t, !bytes.Equal(got, want), "got=%s want=%s", got, want)
 			buf = got[:0]
 		})
@@ -207,7 +187,7 @@ func TestAppendSSEPayloadBuildersMatchMarshal(t *testing.T) {
 func newStreamTestHandler(t *testing.T, streaming bool, format adapter.ResponseFormat) (*streamHandler, *flushRecorder) {
 	t.Helper()
 	rec := newFlushRecorder()
-	logger := debug.New(false, false)
+	logger := debug.New(false)
 	sh := newStreamHandler(&config.Config{DebugEnabled: false}, rec, logger, streaming, format)
 	t.Cleanup(func() { sh.release(); logger.Close() })
 	return sh, rec

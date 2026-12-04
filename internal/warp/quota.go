@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"orchids-api/internal/store"
+	"orchids-api/internal/warpproto"
 )
 
 const quotaSource = "warp_request_limit_info"
@@ -149,10 +150,7 @@ func (c *Client) fetchQuota(ctx context.Context, observedRefresh *string) (store
 	}
 	payload, _ := json.Marshal(map[string]any{
 		"query": quotaQuery, "operationName": "GetRequestLimitInfo",
-		"variables": map[string]any{"requestContext": map[string]any{
-			"clientContext": map[string]any{"version": clientVersion},
-			"osContext":     map[string]any{"category": "Linux", "name": "Linux", "version": "", "linuxKernelVersion": nil},
-		}},
+		"variables": map[string]any{"requestContext": warpproto.GraphQLRequestContext()},
 	})
 	var answer struct {
 		Data struct {

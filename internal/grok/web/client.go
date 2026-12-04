@@ -145,7 +145,7 @@ func (c *Client) chatPayload(spec ModelSpec, text string, noMemory bool, imageCo
 	return payload
 }
 
-func (c *Client) appChatImagePayload(spec ModelSpec, prompt, _ string, _ int) map[string]any {
+func (c *Client) appChatImagePayload(prompt string) map[string]any {
 	message := strings.TrimSpace(prompt)
 	if message != "" && !strings.HasPrefix(strings.ToLower(message), "drawing:") {
 		message = "Drawing: " + message
@@ -154,7 +154,6 @@ func (c *Client) appChatImagePayload(spec ModelSpec, prompt, _ string, _ int) ma
 	// modelTier, requestModelDetails) for Free accounts with "Grok is under
 	// heavy usage"; a plain fast-mode chat with image generation enabled is
 	// what the web app sends, and it draws from the fast quota every plan has.
-	_ = spec
 	chat := ModelSpec{ID: "grok-chat-fast", UpstreamModel: "grok-chat-fast", ModelMode: "MODEL_MODE_FAST", ModeID: "fast", Tier: grokTierBasic}
 	payload := c.chatPayload(chat, message, false, 2)
 	payload["modeId"] = "fast"

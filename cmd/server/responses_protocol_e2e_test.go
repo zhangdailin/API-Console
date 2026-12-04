@@ -15,8 +15,8 @@ import (
 	"orchids-api/internal/handler"
 	"orchids-api/internal/store"
 	"orchids-api/internal/testutil"
-	"orchids-api/internal/toolname"
 	"orchids-api/internal/upstream"
+	"orchids-api/internal/util"
 )
 
 type responsesProtocolRecorder struct {
@@ -31,8 +31,7 @@ func (c *responsesProtocolRecorder) SendRequestWithPayload(_ context.Context, re
 		calls := []struct{ id, name, value string }{{"probe_a", "probe_first", "FIRST"}, {"probe_b", "probe_second", "SECOND"}}
 		if c.namespaceTools {
 			for i, tool := range req.Tools {
-				name, _, _ := toolname.ExtractToolSpecFields(tool)
-				calls[i].name = name
+				calls[i].name = util.ToolDefinitionName(tool)
 			}
 		}
 		for _, call := range calls {

@@ -121,7 +121,6 @@ func TestGetOrCreateAccountClient_ConfigSaveOnlyRebuildsForClientInputs(t *testi
 		mutate func(*config.Config)
 	}{
 		{"debug enabled", func(c *config.Config) { c.DebugEnabled = true }},
-		{"debug SSE", func(c *config.Config) { c.DebugLogSSE = true }},
 		{"max retries", func(c *config.Config) { c.MaxRetries = 5 }},
 		{"retry delay", func(c *config.Config) { c.RetryDelay = 1234 }},
 	} {

@@ -25,7 +25,7 @@ func TestOpsFlowRendersVisibleRegistryChannels(t *testing.T) {
 	for _, target := range []string{"/?tab=ops", "/"} {
 		t.Run(target, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
-			err := renderer.RenderIndex(recorder, httptest.NewRequest(http.MethodGet, target, nil), &config.Config{AdminPath: "/console"}, nil)
+			err := renderer.RenderIndex(recorder, httptest.NewRequest(http.MethodGet, target, nil), &config.Config{AdminPath: "/console"})
 			testutil.NoError(t, err)
 			page := recorder.Body.String()
 			root, err := html.Parse(strings.NewReader(page))

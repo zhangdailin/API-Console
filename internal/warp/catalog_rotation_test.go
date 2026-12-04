@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
 	"orchids-api/internal/testutil"
+
+	"github.com/alicebob/miniredis/v2"
 )
 
 const rotationCatalogResponse = `{"data":{"user":{"__typename":"UserOutput","user":{"workspaces":[{"featureModelChoice":{"agentMode":{"choices":[{"id":"rotated-model","disableReason":null}]}}}]}}}}`

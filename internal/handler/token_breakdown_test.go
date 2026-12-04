@@ -11,42 +11,48 @@ import (
 	"orchids-api/internal/testutil"
 )
 
-func TestEstimateInputTokenBreakdown_SplitsSystemContext(t *testing.T) {
+func TestEstimateRequestTokenBreakdown_SplitsSystemHistoryAndPrompt(t *testing.T) {
 	t.Parallel()
 
-	prompt := "<env>\ndate: 2026-02-12\n</env>\n<rules>\n- concise\n</rules>\n<sys>\nproject context and constraints\n</sys>\n<user>\nhello\n</user>"
-	tools := []any{
-		map[string]any{
+	var req ClaudeRequest
+	raw := []byte(`{
+		"model": "claude-3-5-sonnet",
+		"system": [{"type": "text", "text": "project context and constraints"}],
+		"messages": [
+			{"role": "user", "content": "earlier question"},
+			{"role": "assistant", "content": "earlier reply"},
+			{"role": "user", "content": "hello"}
+		],
+		"tools": [{
 			"type": "function",
-			"function": map[string]any{
-				"name":       "Read",
-				"parameters": map[string]any{"type": "object"},
-			},
-		},
-	}
+			"function": {
+				"name": "Read",
+				"parameters": {"type": "object"}
+			}
+		}]
+	}`)
+	testutil.NoError(t, json.Unmarshal(raw, &req))
 
-	bd := estimateInputTokenBreakdown(prompt, tools)
+	bd := estimateRequestTokenBreakdown(req)
 	testutil.False(t, bd.SystemContextTokens <= 0, "expected system_context tokens > 0")
+	testutil.False(t, bd.HistoryTokens <= 0, "expected history tokens > 0")
 	testutil.False(t, bd.BasePromptTokens <= 0, "expected base prompt tokens > 0")
 	testutil.False(t, bd.ToolsTokens <= 0, "expected tools tokens > 0")
 	testutil.Equal(t, bd.Total, bd.BasePromptTokens+bd.SystemContextTokens+bd.HistoryTokens+bd.ToolsTokens)
 }
 
-func TestEstimateInputTokenBreakdown_ProductionFallbackAlwaysPositive(t *testing.T) {
+func TestEstimateRequestTokenBreakdown_ProductionFallbackAlwaysPositive(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name   string
-		prompt string
-		tools  []any
+		name string
+		req  ClaudeRequest
 	}{
-		{name: "empty user text uses request placeholder", prompt: "request"},
-		{name: "image-only user text uses request placeholder", prompt: "request"},
-		{name: "passthrough empty text", prompt: "workbuddy request"},
-		{name: "only tools", prompt: "request", tools: []any{map[string]any{"name": "Read"}}},
+		{name: "completely empty request", req: ClaudeRequest{}},
+		{name: "only tools", req: ClaudeRequest{Tools: []any{map[string]any{"name": "Read"}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := estimateInputTokenBreakdown(tc.prompt, tc.tools)
-			testutil.Falsef(t, got.Total < 1, "builtPrompt=%q tools=%v: total=%d, want positive", tc.prompt, tc.tools, got.Total)
+			got := estimateRequestTokenBreakdown(tc.req)
+			testutil.Falsef(t, got.Total < 1, "req=%+v: total=%d, want positive", tc.req, got.Total)
 		})
 	}
 }
@@ -56,7 +62,6 @@ func TestHandleCountTokens_ReturnsBreakdown(t *testing.T) {
 
 	h := NewWithLoadBalancer(&config.Config{
 		DebugEnabled:   false,
-		DebugLogSSE:    false,
 		RequestTimeout: 30,
 	}, nil)
 

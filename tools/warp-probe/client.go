@@ -10,16 +10,15 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"regexp"
+	"orchids-api/internal/warpproto"
 	"strings"
 	"time"
 )
 
-const clientVersion = "v0.2026.08.19.08.15.stable_01"
 const apiBase = "https://app.warp.dev"
 
-var pendingAuthorization = errors.New("authorization pending")
-var slowAuthorization = errors.New("authorization slow down")
+var errPendingAuthorization = errors.New("authorization pending")
+var errSlowAuthorization = errors.New("authorization slow down")
 
 type probeClient struct {
 	http            *http.Client
@@ -43,15 +42,7 @@ func (c *probeClient) request(ctx context.Context, endpoint, contentType string,
 	if err != nil {
 		return nil, errors.New("request construction failed")
 	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Warp-Client-ID", "warp-app")
-	req.Header.Set("X-Warp-OS-Category", "Linux")
-	req.Header.Set("X-Warp-OS-Name", "Linux")
-	req.Header.Set("User-Agent", "")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	warpproto.ApplyClientHeaders(req.Header, contentType, token)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, errors.New("upstream transport failed (URL and credentials suppressed)")
@@ -84,10 +75,10 @@ func (c *probeClient) json(ctx context.Context, endpoint, contentType string, bo
 		}
 		_ = json.Unmarshal(b, &d)
 		if d.Error == "authorization_pending" {
-			return pendingAuthorization
+			return errPendingAuthorization
 		}
 		if d.Error == "slow_down" {
-			return slowAuthorization
+			return errSlowAuthorization
 		}
 		return fmt.Errorf("upstream HTTP %d (body suppressed)", r.StatusCode)
 	}
@@ -96,17 +87,13 @@ func (c *probeClient) json(ctx context.Context, endpoint, contentType string, bo
 	}
 	return nil
 }
-func validVerificationURL(raw string) bool {
-	u, e := url.Parse(raw)
-	return e == nil && u.Scheme == "https" && u.User == nil && u.Port() == "" && (u.Hostname() == "app.warp.dev" || u.Hostname() == "warp.dev") && u.Fragment == ""
-}
 func (c *probeClient) start(ctx context.Context) (device, error) {
 	var d device
 	e := c.json(ctx, c.base+"/api/v1/oauth/device/auth", "application/x-www-form-urlencoded", []byte("client_id=warp-agent-cli"), "", &d)
 	if e != nil {
 		return d, e
 	}
-	if d.DeviceCode == "" || d.UserCode == "" || !validVerificationURL(d.VerificationURI) || (d.VerificationComplete != "" && !validVerificationURL(d.VerificationComplete)) {
+	if d.DeviceCode == "" || d.UserCode == "" || !warpproto.ValidVerificationURL(d.VerificationURI) || (d.VerificationComplete != "" && !warpproto.ValidVerificationURL(d.VerificationComplete)) {
 		return device{}, errors.New("invalid device authorization response")
 	}
 	if d.Interval < 1 {
@@ -175,11 +162,11 @@ func (c *probeClient) awaitExchange(ctx context.Context, d device, exchange func
 		if e == nil {
 			return token, nil
 		}
-		if errors.Is(e, slowAuthorization) {
+		if errors.Is(e, errSlowAuthorization) {
 			interval += 5 * time.Second
 			continue
 		}
-		if errors.Is(e, pendingAuthorization) {
+		if errors.Is(e, errPendingAuthorization) {
 			continue
 		}
 		return "", e
@@ -188,10 +175,8 @@ func (c *probeClient) awaitExchange(ctx context.Context, d device, exchange func
 
 const catalogQuery = `query GetFeatureModelChoices($requestContext: RequestContext!) { user(requestContext: $requestContext) { __typename ... on UserOutput { user { workspaces { featureModelChoice { agentMode { defaultId choices { id disableReason } } } } } } } }`
 
-var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
-
 func (c *probeClient) models(ctx context.Context, token string) ([]string, string, error) {
-	payload, _ := json.Marshal(map[string]any{"query": catalogQuery, "operationName": "GetFeatureModelChoices", "variables": map[string]any{"requestContext": map[string]any{"clientContext": map[string]any{"version": clientVersion}, "osContext": map[string]any{"category": "Linux", "name": "Linux", "version": "", "linuxKernelVersion": nil}}}})
+	payload, _ := json.Marshal(map[string]any{"query": catalogQuery, "operationName": "GetFeatureModelChoices", "variables": map[string]any{"requestContext": warpproto.GraphQLRequestContext()}})
 	var d struct {
 		Data struct {
 			User struct {
@@ -224,7 +209,7 @@ func (c *probeClient) models(ctx context.Context, token string) ([]string, strin
 	preferred := ""
 	for _, w := range d.Data.User.User.Workspaces {
 		for _, m := range w.Feature.Agent.Choices {
-			if strings.TrimSpace(m.Disabled) != "" || !modelID.MatchString(m.ID) || seen[m.ID] {
+			if strings.TrimSpace(m.Disabled) != "" || !warpproto.ValidModelID(m.ID) || seen[m.ID] {
 				continue
 			}
 			seen[m.ID] = true
@@ -287,5 +272,5 @@ func (c *probeClient) generate(ctx context.Context, token, model string) (stream
 	if kind != "text/event-stream" {
 		return streamResult{}, errors.New("generation response is not SSE")
 	}
-	return readProbeStreamForModel(r.Body, model)
+	return readProbeStream(r.Body, model)
 }

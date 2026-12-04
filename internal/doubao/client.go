@@ -21,6 +21,7 @@ import (
 	"orchids-api/internal/httpclient"
 	"orchids-api/internal/store"
 	"orchids-api/internal/upstream"
+	"orchids-api/internal/util"
 )
 
 const (
@@ -161,20 +162,12 @@ func (c *Client) commonQuery(acc *store.Account, extra url.Values) string {
 		"aid": {"497858"}, "real_aid": {"497858"}, "pkg_type": {"release_version"}, "device_id": {deviceID},
 		"pc_version": {"3.45.1"}, "doubao_pc_version": {"3.45.1"}, "web_id": {webID}, "tea_uuid": {teaUUID},
 		"region": {"CN"}, "sys_region": {"CN"}, "samantha_web": {"1"}, "web_platform": {"browser"},
-		"use-olympus-account": {"1"}, "web_tab_id": {randomUUID()}, "tz_name": {"Asia/Shanghai"},
+		"use-olympus-account": {"1"}, "web_tab_id": {util.RandomUUID()}, "tz_name": {"Asia/Shanghai"},
 	}
 	for key, values := range extra {
 		q[key] = append([]string(nil), values...)
 	}
 	return q.Encode()
-}
-
-func randomUUID() string {
-	raw := make([]byte, 16)
-	_, _ = rand.Read(raw)
-	raw[6] = raw[6]&0x0f | 0x40
-	raw[8] = raw[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", raw[:4], raw[4:6], raw[6:8], raw[8:10], raw[10:])
 }
 
 // fingerprintQuery mirrors the web client: a jar created from a browser export
@@ -324,16 +317,7 @@ func (c *Client) accountInfo(ctx context.Context, jar cookieJar) (AccountInfo, e
 	if id == "" {
 		return AccountInfo{}, fmt.Errorf("doubao protocol error: account identity was not observed")
 	}
-	return AccountInfo{UserID: id, Name: first(envelope.Data.Name, envelope.Data.ScreenName)}, nil
-}
-
-func first(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
+	return AccountInfo{UserID: id, Name: util.FirstNonEmpty(envelope.Data.Name, envelope.Data.ScreenName)}, nil
 }
 
 func (c *Client) createConversation(ctx context.Context, jar cookieJar, source string) (string, error) {
@@ -517,7 +501,7 @@ func chatBodyWithAttachments(conversationID, localID, text string, model Model, 
 			"from_suggest": false, "is_regen": false, "is_replace": false,
 			"is_from_click_option": false, "is_from_click_softlink": false,
 			"disable_sse_cache": false, "select_text_action": "", "is_select_text": false,
-			"resend_for_regen": false, "scene_type": 0, "unique_key": randomUUID(), "start_seq": 0,
+			"resend_for_regen": false, "scene_type": 0, "unique_key": util.RandomUUID(), "start_seq": 0,
 			"need_create_conversation": false,
 			"conversation_init_option": map[string]bool{"need_ack_conversation": true},
 			"conversation_init_ext":    map[string]any{"model_item_key": model.ModelItemKey, "reasoning_effort": effort, "mode_id": model.ModeID},
@@ -552,9 +536,9 @@ func chatBodyWithAttachments(conversationID, localID, text string, model Model, 
 
 func textMessage(text string) map[string]any {
 	return map[string]any{
-		"local_message_id": randomUUID(), "message_status": 0,
+		"local_message_id": util.RandomUUID(), "message_status": 0,
 		"content_block": []any{map[string]any{
-			"block_type": 10000, "block_id": randomUUID(), "parent_id": "",
+			"block_type": 10000, "block_id": util.RandomUUID(), "parent_id": "",
 			"meta_info": []any{}, "extra_info": map[string]any{}, "append_fields": []any{},
 			"content": map[string]any{"pc_event_block": "", "text_block": map[string]any{"text": text, "icon_url": "", "icon_url_dark": "", "summary": ""}},
 		}},

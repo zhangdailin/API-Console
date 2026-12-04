@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/alicebob/miniredis/v2"
 	"net/http"
 	"net/http/httptest"
 	"orchids-api/internal/config"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alicebob/miniredis/v2"
 )
 
 func transferAPI(t *testing.T, key byte) (*API, *store.Store) {

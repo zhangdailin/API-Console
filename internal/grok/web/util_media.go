@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"orchids-api/internal/grok/grokbase"
+	"orchids-api/internal/util"
 	"sort"
 	"strings"
 
@@ -141,22 +142,22 @@ func extractToolUsageCardText(raw string) string {
 	switch label {
 	case "web_search":
 		label = prefix + "[WebSearch]"
-		if s := firstNonEmpty(payload.Query, payload.Q); s != "" {
+		if s := util.FirstNonEmpty(payload.Query, payload.Q); s != "" {
 			text = s
 		}
 	case "search_images":
 		label = prefix + "[SearchImage]"
-		if s := firstNonEmpty(payload.ImageDescription, payload.Description, payload.Query); s != "" {
+		if s := util.FirstNonEmpty(payload.ImageDescription, payload.Description, payload.Query); s != "" {
 			text = s
 		}
 	case "x_keyword_search", "x_semantic_search":
 		label = prefix + "[XSearch]"
-		if s := firstNonEmpty(payload.Query, payload.Q); s != "" {
+		if s := util.FirstNonEmpty(payload.Query, payload.Q); s != "" {
 			text = s
 		}
 	case "x_user_search":
 		label = prefix + "[XUserSearch]"
-		if s := firstNonEmpty(payload.Query, payload.Q); s != "" {
+		if s := util.FirstNonEmpty(payload.Query, payload.Q); s != "" {
 			text = s
 		}
 	case "open_page", "browse_page":

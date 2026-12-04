@@ -10,7 +10,6 @@ import (
 	"orchids-api/internal/channel"
 	"orchids-api/internal/config"
 	"orchids-api/internal/provider"
-	"orchids-api/internal/refreshqueue"
 	"orchids-api/internal/store"
 	"orchids-api/internal/util"
 )
@@ -20,18 +19,14 @@ func init() { provider.Register(spec()) }
 // spec describes the WorkBuddy channel to the rest of the gateway.
 func spec() provider.Spec {
 	return provider.Spec{
-		ID:           channel.WorkBuddy,
-		NewClient:    newProviderClient,
-		Capabilities: capabilities{},
-		Probe: &provider.Probe{
-			Subject:  "WorkBuddy backend",
-			Endpoint: DefaultBaseURL,
-			Run: func(ctx context.Context, cfg *config.Config) error {
-				client := NewFromAccount(nil, cfg)
-				defer client.Close()
-				return client.ProbeReachability(ctx)
-			},
+		ID: channel.WorkBuddy,
+		NewClient: func(acc *store.Account, cfg *config.Config, s *store.Store) provider.Client {
+			return newClientWithStore(acc, cfg, s)
 		},
+		Capabilities: capabilities{},
+		Probe: provider.NewProbe("WorkBuddy backend", DefaultBaseURL, func(ctx context.Context, cfg *config.Config) error {
+			return NewFromAccount(nil, cfg).ProbeReachability(ctx)
+		}),
 		Catalog:  catalogPort(),
 		Admin:    adminPort(),
 		Maintain: maintain,
@@ -47,10 +42,6 @@ func newClientWithStore(acc *store.Account, cfg *config.Config, s *store.Store) 
 		client.SetAccountStore(s)
 	}
 	return client
-}
-
-func newProviderClient(acc *store.Account, cfg *config.Config, s *store.Store) provider.Client {
-	return newClientWithStore(acc, cfg, s)
 }
 
 type capabilities struct{}
@@ -87,7 +78,6 @@ func catalogPort() *provider.Catalog {
 		RequestTimeoutSeconds: 15,
 		Observe: func(ctx context.Context, env provider.Env, acc *store.Account) (provider.Observation, error) {
 			client := newClientWithStore(acc, env.Config, env.Store)
-			defer client.Close()
 			models, err := client.FetchModels(ctx)
 			return provider.Observation{
 				Models: catalogModels(models),
@@ -98,19 +88,12 @@ func catalogPort() *provider.Catalog {
 			if acc == nil {
 				return nil
 			}
-			rows := provider.ParseSnapshotRows(acc.WorkBuddyModelIDs)
-			out := make([]provider.Model, 0, len(rows))
+			rows := provider.DecodeSnapshotRows[catalogSnapshotRow](acc.WorkBuddyModelIDs)
+			models := make([]WorkBuddyModel, 0, len(rows))
 			for _, row := range rows {
-				id := strings.TrimSpace(row.ID)
-				if id == "" {
-					continue
-				}
-				out = append(out, provider.Model{
-					ID:   id,
-					Name: util.FirstNonEmpty(strings.TrimSpace(row.Name), strings.TrimSpace(row.DisplayName), id),
-				})
+				models = append(models, WorkBuddyModel{ID: row.ID, Name: row.Name})
 			}
-			return out
+			return catalogModels(models)
 		},
 		SetSnapshot: setCatalogSnapshot,
 	}
@@ -142,10 +125,7 @@ func catalogRefreshDue(acc *store.Account, now time.Time) bool {
 	if acc == nil || store.WorkBuddyRestrictionUntil(acc).After(now) {
 		return false
 	}
-	if len(acc.WorkBuddyModelIDs) == 0 || acc.WorkBuddyModelsSyncedAt.IsZero() {
-		return true
-	}
-	return now.Sub(acc.WorkBuddyModelsSyncedAt) >= provider.HealthRefreshInterval
+	return len(acc.WorkBuddyModelIDs) == 0 || provider.RefreshDue(acc.WorkBuddyModelsSyncedAt, now)
 }
 
 // refreshCatalog keeps the account-scoped CLI whitelist current without
@@ -154,9 +134,8 @@ func refreshCatalog(ctx context.Context, env provider.Env, acc *store.Account) {
 	if acc == nil || env.Store == nil || !catalogRefreshDue(acc, time.Now()) {
 		return
 	}
-	if !refreshqueue.WithLease(acc.ID, func() {
+	provider.MaintainUnderLease(acc, "Auto refresh workbuddy catalog: account already refreshing", func() {
 		client := newClientWithStore(acc, env.Config, env.Store)
-		defer client.Close()
 		catalogCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		models, err := client.FetchModels(catalogCtx)
 		cancel()
@@ -165,9 +144,7 @@ func refreshCatalog(ctx context.Context, env provider.Env, acc *store.Account) {
 			return
 		}
 		provider.PersistSnapshot(ctx, env.Store, acc, catalogPort(), CatalogSnapshot(models), "Auto refresh workbuddy catalog: update account failed")
-	}) {
-		slog.Debug("Auto refresh workbuddy catalog: account already refreshing", "account_id", acc.ID)
-	}
+	})
 }
 
 // quotaRefreshDue reports whether the account's credit-meter reading should be
@@ -176,10 +153,7 @@ func quotaRefreshDue(acc *store.Account, now time.Time) bool {
 	if acc == nil || store.WorkBuddyRestrictionUntil(acc).After(now) {
 		return false
 	}
-	if acc.WorkBuddyQuota.SyncedAt.IsZero() {
-		return true
-	}
-	return now.Sub(acc.WorkBuddyQuota.SyncedAt) >= provider.HealthRefreshInterval
+	return provider.RefreshDue(acc.WorkBuddyQuota.SyncedAt, now)
 }
 
 // refreshQuota re-reads the credit meter the account table, the
@@ -197,11 +171,10 @@ func refreshQuota(ctx context.Context, env provider.Env, acc *store.Account) {
 	if acc == nil || env.Store == nil || !quotaRefreshDue(acc, time.Now()) {
 		return
 	}
-	if !refreshqueue.WithLease(acc.ID, func() {
+	provider.MaintainUnderLease(acc, "Auto refresh workbuddy quota: account already refreshing", func() {
 		// The meter read renews an expired access token first, and that renewal
 		// rotates the refresh token, so this client needs the store as well.
 		client := newClientWithStore(acc, env.Config, env.Store)
-		defer client.Close()
 		quotaCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		quota, err := client.FetchQuota(quotaCtx)
 		cancel()
@@ -230,7 +203,5 @@ func refreshQuota(ctx context.Context, env provider.Env, acc *store.Account) {
 		if err := env.Store.UpdateAccount(ctx, acc); err != nil {
 			slog.Warn("Auto refresh workbuddy quota: update account failed", "account_id", acc.ID, "error", err)
 		}
-	}) {
-		slog.Debug("Auto refresh workbuddy quota: account already refreshing", "account_id", acc.ID)
-	}
+	})
 }

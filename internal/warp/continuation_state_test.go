@@ -13,11 +13,12 @@ import (
 
 	"orchids-api/internal/middleware"
 
+	"orchids-api/internal/testutil"
+
 	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
-	"orchids-api/internal/testutil"
 )
 
 func continuationText(id, text string) *warpapi.Message {

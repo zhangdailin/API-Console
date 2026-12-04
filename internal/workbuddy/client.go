@@ -138,10 +138,6 @@ func (c *Client) SetAccountStore(s AccountUpdater) {
 	}
 }
 
-// Close satisfies the shared upstream client lifecycle. The HTTP transport is
-// process-wide, so a client owns no resources to close.
-func (c *Client) Close() {}
-
 // SendRequestWithPayload streams one chat completion to the caller.
 func (c *Client) SendRequestWithPayload(ctx context.Context, req upstream.UpstreamRequest, onMessage func(upstream.SSEMessage), logger *debug.Logger) error {
 	return c.runChat(ctx, req, c.requestTimeout, onMessage, logger)

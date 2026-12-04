@@ -313,7 +313,7 @@ func imageResult(w http.ResponseWriter, field, value, publicBase string) (map[st
 func writeImageData(w http.ResponseWriter, prompt string, data []map[string]any) {
 	util.WriteJSON(w, map[string]any{
 		"created": time.Now().Unix(), "data": data,
-		"usage": buildImageUsagePayload(prompt, len(data)),
+		"usage": buildImageUsagePayload(prompt),
 	})
 }
 
@@ -325,7 +325,7 @@ func (h *Handler) collectImageChatURLs(ctx context.Context, w http.ResponseWrite
 	callsNeeded := max(n, 1)
 	var urls []string
 	excluded := make([]int64, 0, 4)
-	for i, switches := 0, 0; i < callsNeeded && len(uniqueStrings(urls)) < n; i++ {
+	for i, switches := 0, 0; i < callsNeeded && len(util.UniqueStrings(urls)) < n; i++ {
 		resp, err := h.doChatWithAutoSwitchRebuild(ctx, sess, rawPayload, rebuildPayload)
 		if err != nil {
 			writeGrokUpstreamError(w, err)

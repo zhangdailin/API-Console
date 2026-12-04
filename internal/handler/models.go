@@ -93,7 +93,7 @@ func isVisiblePublicModel(m *store.Model, filterChannel string) (string, bool) {
 	if filterChannel != "" && !strings.EqualFold(mChannel, filterChannel) || !m.Status.Enabled() {
 		return mChannel, false
 	}
-	if strings.EqualFold(mChannel, "grok") && !modelpolicy.IsVisibleGrokModel(m.ModelID, m.Verified) {
+	if strings.EqualFold(mChannel, "grok") && !m.Verified {
 		return mChannel, false
 	}
 	return mChannel, true

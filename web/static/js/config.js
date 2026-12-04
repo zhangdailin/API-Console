@@ -140,15 +140,6 @@ function collectConfigState(ids) {
   return state;
 }
 
-// main.css paints a switch from `.toggle.active`; keep that class in step with
-// the native checkbox so a hydrated switch is never drawn off while checked.
-function syncToggleElement(checkbox) {
-  const label = checkbox && checkbox.closest ? checkbox.closest(".toggle") : null;
-  if (label) label.classList.toggle("active", !!checkbox.checked);
-}
-
-function syncAllToggleStates() { document.querySelectorAll(".toggle input[type=checkbox]").forEach(syncToggleElement); }
-
 function countConfigChanges() {
   if (!configBaseline) return 0;
   return CONFIG_TRACKED_FIELDS.reduce((count, id) => {
@@ -196,13 +187,13 @@ function renderConfigDirtyState() {
 
 function captureConfigBaseline(state = collectConfigState(CONFIG_TRACKED_FIELDS)) {
   configBaseline = state;
-  syncAllToggleStates();
+  if (typeof syncToggleStates === "function") syncToggleStates();
   setConfigSaveError("");
   renderConfigDirtyState();
 }
 
 function handleConfigFieldChange() {
-  syncAllToggleStates();
+  if (typeof syncToggleStates === "function") syncToggleStates();
   renderConfigDirtyState();
 }
 
@@ -218,11 +209,6 @@ function bindConfigDirtyTracking() {
     if (!field || !field.addEventListener) return;
     field.addEventListener("input", handleConfigFieldChange);
     field.addEventListener("change", handleConfigFieldChange);
-  });
-  // Checkboxes outside the tracked set (the API key rows) still paint correctly.
-  document.addEventListener("change", (event) => {
-    const target = event.target;
-    if (target && target.type === "checkbox") syncToggleElement(target);
   });
 }
 
@@ -332,7 +318,7 @@ function applyConfigurationPayload(cfg) {
   });
   // Statsig: a fixed ID means manual; otherwise the signer (default or custom).
   setRadioValue(configField("cfg_statsig_mode"), String(cfg.grok_statsig_id || "").trim() ? "manual" : "url");
-  syncAllToggleStates();
+  if (typeof syncToggleStates === "function") syncToggleStates();
   syncConditionalRows();
 }
 

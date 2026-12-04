@@ -5,8 +5,18 @@ import (
 	"net/http"
 	"time"
 
+	"orchids-api/internal/config"
 	"orchids-api/internal/store"
 )
+
+// AccountSwitchBudget returns the bounded number of account attempts for a Grok
+// request, honoring custom test overrides up to config.MaxAccountSwitches.
+func AccountSwitchBudget(cfg *config.Config) int {
+	if cfg != nil && cfg.AccountSwitchCount > 0 {
+		return min(cfg.AccountSwitchCount, config.MaxAccountSwitches)
+	}
+	return config.MaxAccountSwitches
+}
 
 // AccountSwitch keeps the attempt lifecycle shared while each plane owns its
 // account verdicts, replay rules, and wait policy.

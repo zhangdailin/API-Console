@@ -25,16 +25,8 @@ func accountFilter(match func(*store.Account) bool) loadbalancer.AccountFilter {
 	}
 }
 
-const (
-	defaultAccountSwitchBudget = 20
-	maxAccountSwitchBudget     = 100
-)
-
 func (h *Handler) retryWithAccountSwitch(ctx context.Context, sess *chatAccountSession, switchPace time.Duration, call func() (*http.Response, error), next func([]int64) (*chatAccountSession, error), rebuild func() error) (*http.Response, error) {
-	limit := defaultAccountSwitchBudget
-	if cfg := h.configSnapshot(); cfg != nil && cfg.AccountSwitchCount > 0 {
-		limit = min(cfg.AccountSwitchCount, maxAccountSwitchBudget)
-	}
+	limit := grokbase.AccountSwitchBudget(h.configSnapshot())
 	return grokbase.RetryAccountSwitch(ctx, sess, grokbase.AccountSwitch[chatAccountSession]{
 		Limit:   limit,
 		Account: func() *store.Account { return sess.acc }, Release: sess.Close,

@@ -296,11 +296,7 @@ func (s *Store) SaveStoredMediaInput(ctx context.Context, input *StoredMediaInpu
 		stored.CreatedAt = now
 	}
 	stored.ExpiresAt = now.Add(ttl)
-	data, err := json.Marshal(&stored)
-	if err != nil {
-		return err
-	}
-	return s.client.Set(ctx, s.storedMediaInputKey(stored.ID, stored.OwnerHash), data, ttl).Err()
+	return s.setExpiringJSON(ctx, s.storedMediaInputKey(stored.ID, stored.OwnerHash), &stored, ttl)
 }
 
 func (s *Store) GetStoredMediaInput(ctx context.Context, id, ownerHash string) (*StoredMediaInput, error) {
@@ -317,14 +313,7 @@ func (s *Store) DeleteStoredMediaInput(ctx context.Context, id, ownerHash string
 	if s == nil || s.client == nil {
 		return fmt.Errorf("redis store not configured")
 	}
-	deleted, err := s.client.Del(ctx, s.storedMediaInputKey(id, ownerHash)).Result()
-	if err != nil {
-		return err
-	}
-	if deleted == 0 {
-		return ErrNoRows
-	}
-	return nil
+	return s.deleteRequiredKey(ctx, s.storedMediaInputKey(id, ownerHash))
 }
 
 // SaveLeasedVideoJob advances an existing nonterminal job only for the holder

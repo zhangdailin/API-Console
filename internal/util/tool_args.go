@@ -59,3 +59,18 @@ func NormalizeToolDefinitions(tools []any, keepEmptyDescription bool) []any {
 	}
 	return out
 }
+
+// ToolDefinitionName returns the trimmed function or top-level name declared on
+// an OpenAI or Anthropic tool definition object.
+func ToolDefinitionName(tool any) string {
+	tm, ok := tool.(map[string]any)
+	if !ok {
+		return ""
+	}
+	if fn, ok := tm["function"].(map[string]any); ok {
+		if name := strings.TrimSpace(StringValue(fn["name"])); name != "" {
+			return name
+		}
+	}
+	return strings.TrimSpace(StringValue(tm["name"]))
+}

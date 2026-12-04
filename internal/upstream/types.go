@@ -38,9 +38,6 @@ type UpstreamRequest struct {
 	// empty when the client did not provide one; providers must not substitute a
 	// synthetic routing/session key for it.
 	ConversationID string
-	// TraceID preserves a client-provided trace independently from RequestID.
-	// WorkBuddy uses RequestID to aggregate one turn and TraceID for diagnostics.
-	TraceID string
 }
 
 // SSEMessage is the shared streaming event representation for upstream providers.

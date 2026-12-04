@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"orchids-api/internal/grok/grokbase"
 	"orchids-api/internal/store"
 )
 
@@ -34,7 +35,7 @@ type BuildRefreshResult struct {
 func RefreshBuildAccount(ctx context.Context, client *CLIClient, acc *store.Account, opts BuildRefreshOptions) BuildRefreshResult {
 	var result BuildRefreshResult
 	if opts.Verify {
-		verifyCtx, cancel := refreshStepContext(ctx, opts.VerifyTimeout)
+		verifyCtx, cancel := grokbase.StepContext(ctx, opts.VerifyTimeout)
 		result.VerifyStatus, result.VerifyErr = client.VerifyAccount(verifyCtx, acc)
 		cancel()
 		if result.VerifyErr != nil {
@@ -42,7 +43,7 @@ func RefreshBuildAccount(ctx context.Context, client *CLIClient, acc *store.Acco
 		}
 	}
 	if opts.Billing {
-		billingCtx, cancel := refreshStepContext(ctx, opts.BillingTimeout)
+		billingCtx, cancel := grokbase.StepContext(ctx, opts.BillingTimeout)
 		billing, err := client.FetchBilling(billingCtx, acc)
 		cancel()
 		result.BillingErr = err
@@ -51,7 +52,7 @@ func RefreshBuildAccount(ctx context.Context, client *CLIClient, acc *store.Acco
 		}
 	}
 	if opts.Models {
-		modelsCtx, cancel := refreshStepContext(ctx, opts.ModelsTimeout)
+		modelsCtx, cancel := grokbase.StepContext(ctx, opts.ModelsTimeout)
 		catalog, err := client.FetchModelCatalog(modelsCtx, acc)
 		cancel()
 		result.ModelsErr = err
@@ -64,11 +65,4 @@ func RefreshBuildAccount(ctx context.Context, client *CLIClient, acc *store.Acco
 		}
 	}
 	return result
-}
-
-func refreshStepContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	if timeout <= 0 {
-		return ctx, func() {}
-	}
-	return context.WithTimeout(ctx, timeout)
 }

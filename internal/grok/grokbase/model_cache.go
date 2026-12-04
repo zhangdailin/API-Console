@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"orchids-api/internal/modelpolicy"
 	"orchids-api/internal/store"
 	"strings"
 	"sync"
@@ -65,7 +64,7 @@ func EnabledModel(ctx context.Context, s *store.Store, id string) (*store.Model,
 		return nil, fmt.Errorf("model not found")
 	}
 	model, err := s.GetModelByChannelAndModelID(ctx, "grok", id)
-	if err != nil || model == nil || !modelpolicy.IsVisibleGrokModel(id, model.Verified) {
+	if err != nil || model == nil || !model.Verified {
 		return nil, fmt.Errorf("model not found")
 	}
 	if !model.Status.Enabled() {

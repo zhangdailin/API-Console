@@ -55,13 +55,7 @@ func buildProbeRequest(model string) ([]byte, error) {
 	return proto.MarshalOptions{Deterministic: true}.Marshal(request)
 }
 
-// readProbeStream retains counters only, never response prose. All errors are
-// fixed strings, including reader failures, because upstream data is untrusted.
-func readProbeStream(source io.Reader) (streamResult, error) {
-	return readProbeStreamForModel(source, "")
-}
-
-func readProbeStreamForModel(source io.Reader, expectedModel string) (streamResult, error) {
+func readProbeStream(source io.Reader, expectedModel string) (streamResult, error) {
 	var result streamResult
 	if source == nil {
 		return result, errProbeStream

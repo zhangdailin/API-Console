@@ -78,7 +78,7 @@ func TestProxyCacheKeyDoesNotExposeURLCredentials(t *testing.T) {
 }
 
 func TestParseProxyURL_Socks5(t *testing.T) {
-	proxyURL, err := ParseProxyURL("socks5://user:pass@127.0.0.1:1080/")
+	proxyURL, err := config.ParseProxyURL("socks5://user:pass@127.0.0.1:1080/")
 	testutil.NoError(t, err, "ParseProxyURL() error = %v")
 	testutil.False(t, proxyURL == nil, "expected proxy url")
 	testutil.Equal(t, proxyURL.Scheme, "socks5")
@@ -87,7 +87,7 @@ func TestParseProxyURL_Socks5(t *testing.T) {
 
 func TestParseProxyURLRejectsMalformedValues(t *testing.T) {
 	for _, raw := range []string{"ftp://proxy.local:3128", "http://", "not a proxy"} {
-		_, err := ParseProxyURL(raw)
+		_, err := config.ParseProxyURL(raw)
 		if err == nil {
 			t.Fatalf("ParseProxyURL(%q) should fail", raw)
 		}

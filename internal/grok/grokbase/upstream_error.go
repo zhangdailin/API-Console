@@ -10,7 +10,9 @@ import (
 	"strings"
 
 	apperrors "orchids-api/internal/errors"
+	"orchids-api/internal/grok/ratelimit"
 	"orchids-api/internal/httpserver"
+	"time"
 )
 
 // MaxUpstreamBodyBytes bounds the upstream error body kept on a typed failure
@@ -116,4 +118,62 @@ func WritePublicUpstreamError(w http.ResponseWriter, err error, retryAfter int, 
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 	}
 	httpserver.WriteErrorCode(w, status, category, apperrors.PublicMessage(text))
+}
+
+// UpstreamError preserves HTTP status, sanitized headers, and bounded body
+// across both Grok planes while keeping the legacy Error() text shape that
+// accountpolicy and diagnostics classify on.
+type UpstreamError struct {
+	Status int
+	Header http.Header
+	Body   string
+	Prefix string
+}
+
+func (e *UpstreamError) Error() string {
+	prefix := e.Prefix
+	if prefix == "" {
+		prefix = "grok upstream"
+	}
+	return UpstreamErrorText(prefix, e.Status, e.Body)
+}
+
+func (e *UpstreamError) StatusCode() int {
+	if e == nil {
+		return 0
+	}
+	return e.Status
+}
+
+func (e *UpstreamError) RetryAfter() time.Duration {
+	if e == nil || e.Header == nil {
+		return 0
+	}
+	return ratelimit.ParseRetryAfter(e.Header.Get("Retry-After"), time.Now())
+}
+
+func (e *UpstreamError) AttemptFailure() (UpstreamFailure, bool) {
+	if e == nil {
+		return UpstreamFailure{}, false
+	}
+	return UpstreamFailure{Status: e.Status, Header: e.Header, Body: e.Body}, true
+}
+
+// NewUpstreamError constructs a sanitized, bounded UpstreamError.
+func NewUpstreamError(prefix string, status int, header http.Header, body []byte) *UpstreamError {
+	return &UpstreamError{
+		Status: status,
+		Header: SanitizeUpstreamHeader(header),
+		Body:   BoundedUpstreamBody(body),
+		Prefix: prefix,
+	}
+}
+
+// UpstreamRetryAfterSeconds reads the Retry-After hint from a typed UpstreamError.
+func UpstreamRetryAfterSeconds(err error) int {
+	var typed *UpstreamError
+	if !errors.As(err, &typed) || typed == nil {
+		return 0
+	}
+	return RetryAfterSeconds(typed.Header)
 }

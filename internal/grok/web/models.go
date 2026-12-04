@@ -15,7 +15,6 @@ type ModelSpec struct {
 	PreferBest    bool
 	IsImage       bool
 	IsVideo       bool
-	MediaAPIOnly  bool
 }
 
 const (
@@ -39,10 +38,6 @@ var SupportedModels = []ModelSpec{
 	{ID: "grok-imagine-image-2.0", Name: "Grok Imagine Image 2.0", UpstreamModel: "grok-imagine-image-2.0", ModelMode: "MODEL_MODE_AUTO", ModeID: "auto", Tier: grokTierSuper, IsImage: true},
 	{ID: "grok-imagine-image-edit", Name: "Grok Imagine Image Edit", UpstreamModel: "imagine-image-edit", ModelMode: "MODEL_MODE_AUTO", ModeID: "auto", Tier: grokTierSuper, IsImage: true},
 	{ID: "grok-imagine-video", Name: "Grok Imagine Video", UpstreamModel: "imagine-video-gen", ModelMode: "MODEL_MODE_AUTO", ModeID: "auto", Tier: grokTierSuper, IsVideo: true},
-}
-
-func (m ModelSpec) SupportsConversation() bool {
-	return !m.MediaAPIOnly
 }
 
 var modelByID = func() map[string]ModelSpec {
@@ -77,16 +72,10 @@ func (m ModelSpec) PoolCandidates() []string {
 		// whose only credentials are free/basic Web accounts can serve it. The
 		// model's own tier is still preferred, so lite comes first.
 		return []string{"lite", "basic", "super", "heavy"}
-	case m.PreferBest && m.Tier == grokTierHeavy:
-		return []string{"heavy", "basic"}
-	case m.PreferBest:
-		return []string{"heavy", "super", "lite", "basic"}
 	case m.Tier == grokTierHeavy:
 		return []string{"heavy", "basic"}
 	case m.Tier == grokTierSuper:
 		return []string{"super", "lite", "heavy", "basic"}
-	case m.Tier == grokTierLite:
-		return []string{"lite", "super", "heavy", "basic"}
 	default:
 		return []string{"basic", "lite", "super", "heavy"}
 	}

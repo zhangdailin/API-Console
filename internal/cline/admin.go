@@ -91,12 +91,7 @@ var ErrMissingCredential = errors.New("cline account is missing an OAuth credent
 // duplicate detector can reject the same account twice.
 func CredentialKey(acc *store.Account) string {
 	creds := ResolveCredentials(acc)
-	for _, candidate := range []string{creds.RefreshToken, creds.AccessToken} {
-		if strings.TrimSpace(candidate) != "" {
-			return "cline:" + candidate
-		}
-	}
-	return ""
+	return provider.CredentialKeyFor("cline:", creds.RefreshToken, creds.AccessToken)
 }
 
 // RedactOutput hides the durable refresh token. The access token stays
@@ -177,7 +172,6 @@ func VerifyAccount(ctx context.Context, acc *store.Account, cfg *config.Config, 
 	}
 
 	client := NewFromAccount(acc, cfg)
-	defer client.Close()
 	if accountStore != nil {
 		client.SetAccountStore(accountStore)
 	}

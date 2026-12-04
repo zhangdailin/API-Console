@@ -106,7 +106,7 @@ func upstreamErrorValueMessage(raw any) string {
 	}
 	message := strings.TrimSpace(fmt.Sprint(raw))
 	if details, ok := raw.(map[string]any); ok {
-		message = firstNonEmpty(
+		message = util.FirstNonEmpty(
 			strings.TrimSpace(fmt.Sprint(details["message"])),
 			strings.TrimSpace(fmt.Sprint(details["error"])),
 			strings.TrimSpace(fmt.Sprint(details["code"])),
@@ -175,9 +175,6 @@ func normalizeGrokAssetURL(raw string) string {
 
 // firstNonEmpty delegates to the shared implementation in internal/util so the
 // package keeps its short local name without duplicating the logic.
-func firstNonEmpty(values ...string) string {
-	return util.FirstNonEmpty(values...)
-}
 
 // NormalizeSSOToken extracts the raw SSO token from a cookie-like string.
 func NormalizeSSOToken(raw string) string {
@@ -349,10 +346,6 @@ func mimeFromFilename(name string) string {
 	default:
 		return "application/octet-stream"
 	}
-}
-
-func uniqueStrings(input []string) []string {
-	return util.UniqueStrings(input)
 }
 
 func parseBoolLoose(raw string, fallback bool) bool {

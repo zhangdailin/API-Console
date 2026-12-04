@@ -318,18 +318,24 @@ test('Warp account identity, settings and quota use non-secret generic projectio
 
 test('Warp template exposes browser link/code only and scripts load after the shared driver', () => {
   const modal = fs.readFileSync(path.join(__dirname, 'templates/components/modals/account-modal.html'), 'utf8');
-  const start = modal.indexOf('id="warpLoginGroup"');
-  const end = modal.indexOf('id="grokSSOImportGroup"');
-  assert.ok(start >= 0 && end > start);
-  const warp = modal.slice(start, end);
-  for (const id of ['warpLoginButton', 'warpLoginStatus', 'warpLoginLink', 'warpLoginLinkText', 'warpLoginCode']) {
-    assert.ok(warp.includes(`id="${id}"`), `missing ${id}`);
+  const loopStart = modal.indexOf('{{range .LoginProviders}}');
+  const doubaoBranch = modal.indexOf('{{if eq .Key "doubao"}}');
+  assert.ok(loopStart >= 0 && doubaoBranch > loopStart);
+  const sharedProviderMarkup = modal.slice(loopStart, doubaoBranch);
+  assert.match(sharedProviderMarkup, /data-login-provider="\{\{\.Key\}\}"/);
+  assert.match(sharedProviderMarkup, /data-oauth-open="\{\{\.LinkTextID\}\}"/);
+  assert.match(sharedProviderMarkup, /data-oauth-copy="\{\{\.CodeID\}\}"/);
+  assert.doesNotMatch(sharedProviderMarkup, /<(?:input|textarea|select)\b|type="file"/);
+
+  const templateData = fs.readFileSync(path.join(__dirname, '..', 'internal/template/data.go'), 'utf8');
+  const warpEntryStart = templateData.indexOf('Key: "warp"');
+  assert.ok(warpEntryStart >= 0, 'missing warp LoginProvider entry');
+  const warpEntry = templateData.slice(warpEntryStart);
+  for (const id of ['warpLoginGroup', 'warpLoginButton', 'warpLoginStatus', 'warpLoginLink', 'warpLoginLinkText', 'warpLoginCode']) {
+    assert.ok(warpEntry.includes(`"${id}"`), `missing ${id}`);
   }
-  assert.match(warp, /data-login-provider="warp"/);
-  assert.match(warp, /data-oauth-open="warpLoginLinkText"/);
-  assert.match(warp, /data-oauth-copy="warpLoginCode"/);
-  assert.match(warp, /app\.warp\.dev or warp\.dev/);
-  assert.doesNotMatch(warp, /<(?:input|textarea|select)\b|type="file"/);
+  assert.match(warpEntry, /app\.warp\.dev or warp\.dev/);
+
   const html = fs.readFileSync(path.join(__dirname, 'templates/pages/accounts.html'), 'utf8');
   assert.ok(html.indexOf('device-auth.js') < html.indexOf('warp-auth.js'));
   assert.ok(html.indexOf('warp-auth.js') < html.indexOf('/js/accounts.js'));

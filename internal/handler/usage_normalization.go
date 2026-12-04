@@ -2,8 +2,8 @@ package handler
 
 import (
 	"encoding/json"
-	"math"
-	"strconv"
+
+	"orchids-api/internal/adapter"
 )
 
 // exclusiveInputUsage retains presence independently of the canonical estimates.
@@ -18,44 +18,6 @@ type exclusiveInputUsage struct {
 	incompleteContributors         bool
 }
 
-func checkedUsageSum(values ...int) (int, bool) {
-	total := 0
-	for _, value := range values {
-		if value < 0 || value > int(^uint(0)>>1)-total {
-			return 0, false
-		}
-		total += value
-	}
-	return total, true
-}
-
-// strictUsageInt rejects malformed, negative, fractional and overflowing values.
-// It is used only for the opt-in contract, preserving unmarked provider behavior.
-func strictUsageInt(value any) (int, bool) {
-	max := uint64(^uint(0) >> 1)
-	switch n := value.(type) {
-	case int:
-		return n, n >= 0
-	case int64:
-		return int(n), n >= 0 && uint64(n) <= max
-	case uint64:
-		return int(n), n <= max
-	case uint:
-		return int(n), uint64(n) <= max
-	case float64:
-		// The exclusive upper bound also avoids float64 rounding MaxInt up.
-		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || math.Trunc(n) != n || n > 1<<53-1 || n >= math.Ldexp(1, strconv.IntSize-1) {
-			return 0, false
-		}
-		return int(n), true
-	case json.Number:
-		parsed, err := strconv.ParseUint(string(n), 10, strconv.IntSize-1)
-		return int(parsed), err == nil
-	default:
-		return 0, false
-	}
-}
-
 // applyExclusiveUsageLocked applies only observed components. Unknown inputs do
 // not become zero and do not turn a local prompt estimate into billable usage.
 func (h *streamHandler) applyExclusiveUsageLocked(usage map[string]any) {
@@ -67,7 +29,7 @@ func (h *streamHandler) applyExclusiveUsageLocked(usage map[string]any) {
 	read := func(keys ...string) (int, bool, bool) {
 		for _, key := range keys {
 			if value, present := usage[key]; present && value != nil {
-				n, valid := strictUsageInt(value)
+				n, valid := adapter.UsageCounter(value)
 				return n, true, valid
 			}
 		}
@@ -94,10 +56,10 @@ func (h *streamHandler) applyExclusiveUsageLocked(usage map[string]any) {
 		h.cacheWriteTokens = u.write
 	}
 	if !u.incompleteContributors && u.hasOrdinary && u.hasRead && u.hasWrite {
-		input, ok := checkedUsageSum(u.ordinary, u.read, u.write)
+		input, ok := adapter.AddUsageCounters(u.ordinary, u.read, u.write)
 		if !ok {
 			u.invalid = true
-		} else if _, ok := checkedUsageSum(input, h.outputTokens); !ok {
+		} else if _, ok := adapter.AddUsageCounters(input, h.outputTokens); !ok {
 			u.invalid = true
 		} else if !u.invalid {
 			// Cache writes remain a distinct category, but the current billing
@@ -120,7 +82,7 @@ func (h *streamHandler) hasAuthoritativeUsage() bool {
 }
 
 func (h *streamHandler) totalUsageTokens() int {
-	if total, ok := checkedUsageSum(h.inputTokens, h.outputTokens); ok {
+	if total, ok := adapter.AddUsageCounters(h.inputTokens, h.outputTokens); ok {
 		return total
 	}
 	return 0

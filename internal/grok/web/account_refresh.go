@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"orchids-api/internal/grok/grokbase"
 	"orchids-api/internal/store"
 )
 
@@ -59,10 +60,10 @@ func ProbeWebAccount(ctx context.Context, client *Client, token string, opts Web
 	result.QuotaErr = quotaErr
 	result.AuthRejected = quotaErr != nil && IsAuthenticationFailure(quotaErr)
 	if !result.AuthRejected {
-		weeklyCtx, cancel := refreshStepContext(ctx, opts.QuotaTimeout)
+		weeklyCtx, cancel := grokbase.StepContext(ctx, opts.QuotaTimeout)
 		result.Weekly, result.WeeklyErr = client.GetWeeklyCredits(weeklyCtx, token)
 		cancel()
-		imagineCtx, cancel := refreshStepContext(ctx, opts.QuotaTimeout)
+		imagineCtx, cancel := grokbase.StepContext(ctx, opts.QuotaTimeout)
 		result.Imagine, result.ImagineErr = client.GetImagineQuota(imagineCtx, token)
 		cancel()
 	}
@@ -71,11 +72,7 @@ func ProbeWebAccount(ctx context.Context, client *Client, token string, opts Web
 
 func retryWebObservation[T any](ctx context.Context, timeout, delay time.Duration, attempt func(context.Context) (T, error)) (T, error) {
 	read := func() (T, error) {
-		attemptCtx := ctx
-		cancel := func() {}
-		if timeout > 0 {
-			attemptCtx, cancel = context.WithTimeout(ctx, timeout)
-		}
+		attemptCtx, cancel := grokbase.StepContext(ctx, timeout)
 		defer cancel()
 		return attempt(attemptCtx)
 	}
@@ -127,11 +124,4 @@ func ApplyWebRefresh(acc *store.Account, result WebRefreshResult) {
 			acc.Subscription = "lite"
 		}
 	}
-}
-
-func refreshStepContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	if timeout <= 0 {
-		return ctx, func() {}
-	}
-	return context.WithTimeout(ctx, timeout)
 }

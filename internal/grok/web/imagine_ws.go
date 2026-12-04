@@ -207,7 +207,7 @@ func (h *Handler) runImagineWSImages(ctx context.Context, sess *chatAccountSessi
 	if n < 1 {
 		n = 1
 	}
-	client := h.currentClient()
+	client := h.webClient()
 	if client == nil {
 		return fmt.Errorf("grok client not configured")
 	}
@@ -551,7 +551,7 @@ func (h *Handler) imagineImageOutputValue(ctx context.Context, token string, ev 
 			if normalizeImageResponseFormat(format) == "b64_json" {
 				return blob, nil
 			}
-			name, cacheErr := h.cacheMediaBytes(firstNonEmpty(ev.URL, ev.ImageID), "image", raw, mimeFromFilename(ev.URL))
+			name, cacheErr := h.cacheMediaBytes(util.FirstNonEmpty(ev.URL, ev.ImageID), "image", raw, mimeFromFilename(ev.URL))
 			if cacheErr == nil && name != "" {
 				return "/grok/v1/files/image/" + name, nil
 			}
@@ -569,5 +569,5 @@ func (h *Handler) cacheImageDataURI(dataURI, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return h.cacheMediaBytes(firstNonEmpty(rawURL, dataURI), "image", raw, mime)
+	return h.cacheMediaBytes(util.FirstNonEmpty(rawURL, dataURI), "image", raw, mime)
 }

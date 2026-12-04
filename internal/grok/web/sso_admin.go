@@ -379,7 +379,7 @@ func (h *Handler) enableNSFWForAccount(ctx context.Context, acc *store.Account) 
 	defer cancel()
 	result := h.webClient().EnableNSFWDetailed(callCtx, token)
 	if !result.Success {
-		return result, fmt.Errorf("enable nsfw failed: %s", firstNonEmpty(result.Error, result.GRPCMessage, fmt.Sprint(result.HTTPStatus)))
+		return result, fmt.Errorf("enable nsfw failed: %s", util.FirstNonEmpty(result.Error, result.GRPCMessage, fmt.Sprint(result.HTTPStatus)))
 	}
 	updated := *acc
 	updated.NSFWEnabled = true

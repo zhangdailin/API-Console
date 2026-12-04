@@ -23,18 +23,10 @@ const (
 	grokFreeUsageExhaustedMessage         = "The selected upstream account has exhausted its included free usage for this model. Retry later or use another model."
 )
 
-// grokPoolAnswer is the shared pool-failure answer (grokbase.PoolAnswer).
-type grokPoolAnswer = grokbase.PoolAnswer
-
-// classifyGrokPoolFailure is grokbase.ClassifyPoolFailure.
-func classifyGrokPoolFailure(err error, fallbackCode, fallbackMessage string) grokPoolAnswer {
-	return grokbase.ClassifyPoolFailure(err, fallbackCode, fallbackMessage)
-}
-
 // writeGrokAccountUnavailable answers a request the Grok responses/voice plane
 // could not serve.
 func writeGrokAccountUnavailable(w http.ResponseWriter, err error, fallbackCode, fallbackMessage string) {
-	answer := classifyGrokPoolFailure(err, fallbackCode, fallbackMessage)
+	answer := grokbase.ClassifyPoolFailure(err, fallbackCode, fallbackMessage)
 	writeResponsesAPIError(w, answer.Status, answer.Code, answer.Message)
 }
 
@@ -45,7 +37,7 @@ func writeGrokAccountUnavailable(w http.ResponseWriter, err error, fallbackCode,
 // merely cooling down or spent is a
 // retryable capacity condition, and that is what the client is told.
 func writeGrokNoAccountError(w http.ResponseWriter, err error) {
-	answer := classifyGrokPoolFailure(err, "upstream_unavailable", grokModelAccountUnavailableMessage)
+	answer := grokbase.ClassifyPoolFailure(err, "upstream_unavailable", grokModelAccountUnavailableMessage)
 	writeGrokErrorCode(w, answer.Status, answer.Code, answer.Message)
 }
 
@@ -91,7 +83,7 @@ func writeGrokUpstreamFailure(w http.ResponseWriter, status int, err error) {
 		slog.Warn("Reporting an upstream failure to the client", "error", err, "status", status)
 	}
 	// Responses must preserve the same upstream backoff contract as Chat.
-	if retryAfter := upstreamRetryAfterSeconds(err); retryAfter > 0 {
+	if retryAfter := grokbase.UpstreamRetryAfterSeconds(err); retryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 	} else {
 		var cooldown interface{ RetryAfter() time.Duration }

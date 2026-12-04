@@ -17,7 +17,7 @@ import (
 func newTerminalUsageTestHandler(t *testing.T) (*streamHandler, *httptest.ResponseRecorder) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	logger := debug.New(false, false)
+	logger := debug.New(false)
 	sh := newStreamHandler(&config.Config{}, rec, logger, true, adapter.FormatAnthropic)
 	t.Cleanup(func() { sh.release(); logger.Close() })
 	return sh, rec

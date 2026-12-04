@@ -75,7 +75,7 @@ func (h *Handler) streamImageResults(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 
-	usage := buildImageUsagePayload(prompt, len(urls))
+	usage := buildImageUsagePayload(prompt)
 	for i, u := range urls {
 		val, err := h.imageOutputValue(ctx, token, u, format)
 		if ctx.Err() != nil {
@@ -368,7 +368,7 @@ func (h *Handler) serveImagineWSGeneration(ctx context.Context, w http.ResponseW
 }
 
 func (h *Handler) streamAppChatImagesGeneration(ctx context.Context, w http.ResponseWriter, sess *chatAccountSession, spec ModelSpec, req ImagesGenerationsRequest, publicBase string) {
-	onePayload := h.webClient().appChatImagePayload(spec, req.Prompt, req.Size, req.N)
+	onePayload := h.webClient().appChatImagePayload(req.Prompt)
 	ensureImageNSFW(onePayload)
 	resp, err := h.doAppChatImageRequest(ctx, sess, spec, &onePayload, true)
 	if err != nil {
@@ -412,7 +412,7 @@ func (h *Handler) collectAppChatImageURLs(ctx context.Context, sess *chatAccount
 		}
 		imageLimitHit := false
 		var callURLs []string
-		payload := h.webClient().appChatImagePayload(spec, req.Prompt, req.Size, 1)
+		payload := h.webClient().appChatImagePayload(req.Prompt)
 		ensureImageNSFW(payload)
 		resp, err := h.doAppChatImageRequest(ctx, sess, spec, &payload, allowSwitch)
 		if err != nil {
@@ -481,8 +481,8 @@ func (h *Handler) collectAppChatImageURLs(ctx context.Context, sess *chatAccount
 		slog.Warn("grok image generation returned no images",
 			"model", req.Model,
 			"attempts", maxAttempts,
-			"event_shapes", uniqueStrings(debugShapes),
-			"diagnostics", uniqueStrings(debugNoImage),
+			"event_shapes", util.UniqueStrings(debugShapes),
+			"diagnostics", util.UniqueStrings(debugNoImage),
 		)
 		return nil, fmt.Errorf("no image generated")
 	}

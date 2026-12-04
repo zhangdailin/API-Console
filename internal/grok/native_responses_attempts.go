@@ -38,7 +38,7 @@ func (h *Handler) serveNativeResponses(w http.ResponseWriter, r *http.Request, s
 		result.Err = err
 		return
 	}
-	remaining, physical := h.accountSwitchBudget(), 0
+	remaining, physical := grokbase.AccountSwitchBudget(h.configSnapshot()), 0
 	canCall := func() bool { return remaining > 0 && attempts.Remaining() > 0 }
 	var req *chatwire.Request
 	oneCall := func(stage string) (*http.Response, error) {

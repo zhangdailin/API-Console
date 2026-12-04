@@ -173,12 +173,7 @@ func RedactOutput(acc *store.Account) *store.Account {
 // duplicate detector can reject the same account twice.
 func CredentialKey(acc *store.Account) string {
 	creds := ResolveCredentials(acc)
-	for _, candidate := range []string{creds.RefreshToken, creds.AccessToken} {
-		if strings.TrimSpace(candidate) != "" {
-			return "workbuddy:" + candidate
-		}
-	}
-	return ""
+	return provider.CredentialKeyFor("workbuddy:", creds.RefreshToken, creds.AccessToken)
 }
 
 // VerifyAccount proves the credential works before it is persisted and
@@ -188,7 +183,6 @@ func VerifyAccount(ctx context.Context, acc *store.Account, cfg *config.Config, 
 		return "", 0, nil
 	}
 	client := NewFromAccount(acc, cfg)
-	defer client.Close()
 	if accountStore != nil {
 		client.SetAccountStore(accountStore)
 	}

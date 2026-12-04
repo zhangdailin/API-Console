@@ -34,7 +34,6 @@ globalThis.DeviceAuthLogin = (() => {
       statusPrefix = '正在申请登录会话…',
       authorizedStatus = null,
       openingStatus = '',
-      popupBlockedMessage = '登录弹窗被拦截，请允许本站弹窗后重试。',
       insecureMessage = '请使用 HTTPS（本地可用 localhost）打开管理页面后再登录。',
       timeoutMessage = '授权已超时，请重新发起登录。',
       terminalMessages = TERMINAL_MESSAGES,

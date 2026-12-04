@@ -16,7 +16,7 @@ func buildChatUsagePayload(req *ChatCompletionsRequest, finalContent string, too
 // account for. Image generation is not a token-metered operation upstream, so
 // the completion side is reported as zero rather than a fabricated per-image
 // constant (grok2api reports 0 / omits usage entirely).
-func buildImageUsagePayload(prompt string, imageCount int) map[string]any {
+func buildImageUsagePayload(prompt string) map[string]any {
 	promptTokens := grokbase.ApproxTokenCount(prompt)
 	completionTokens := 0
 	return map[string]any{

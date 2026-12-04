@@ -38,7 +38,7 @@ func (w *discardFlushResponseWriter) Flush() {}
 func newBenchmarkStreamHandler(b *testing.B) *streamHandler {
 	b.Helper()
 	cfg := &config.Config{DebugEnabled: false}
-	logger := debug.New(false, false)
+	logger := debug.New(false)
 	b.Cleanup(func() { logger.Close() })
 	sh := newStreamHandler(cfg, newDiscardFlushResponseWriter(), logger, true, adapter.FormatAnthropic)
 	b.Cleanup(sh.release)
@@ -90,8 +90,7 @@ func BenchmarkMarshalContentBlockDeltaText_Bytes(b *testing.B) {
 	text := "hello world"
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := marshalSSEContentBlockDeltaTextBytes(idx, text)
-		_ = raw
+		_ = appendSSEContentBlockDeltaText(make([]byte, 0, 80+len(text)), idx, text)
 	}
 }
 
@@ -100,8 +99,7 @@ func BenchmarkMarshalContentBlockDeltaThinking_Bytes(b *testing.B) {
 	thinking := "analyzing next step"
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := appendSSEContentBlockDeltaThinking(nil, idx, thinking)
-		_ = raw
+		_ = appendSSEContentBlockDeltaThinking(nil, idx, thinking)
 	}
 }
 
@@ -110,8 +108,7 @@ func BenchmarkMarshalContentBlockDeltaInputJSON_Bytes(b *testing.B) {
 	partialJSON := `{"file_path":"/tmp/a.txt","content":"hello world"}`
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := appendSSEContentBlockDeltaInputJSON(nil, idx, partialJSON)
-		_ = raw
+		_ = appendSSEContentBlockDeltaInputJSON(nil, idx, partialJSON)
 	}
 }
 
@@ -120,8 +117,7 @@ func BenchmarkMarshalMessageStart_Bytes(b *testing.B) {
 	model := "claude-3-7-sonnet"
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := marshalSSEMessageStartBytes(msgID, model, 12, 0)
-		_ = raw
+		_ = appendSSEMessageStart(make([]byte, 0, 192+len(msgID)+len(model)), msgID, model, 12, 0)
 	}
 }
 
@@ -131,11 +127,7 @@ func BenchmarkAppendSSEMessageStart_ReusedBuffer(b *testing.B) {
 	buf := make([]byte, 0, 256)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, err := appendSSEMessageStart(buf[:0], msgID, model, 12, 0)
-		if err != nil {
-			b.Fatal(err)
-		}
-		buf = raw[:0]
+		buf = appendSSEMessageStart(buf[:0], msgID, model, 12, 0)[:0]
 	}
 }
 
@@ -145,11 +137,7 @@ func BenchmarkAppendSSEContentBlockDeltaText_ReusedBuffer(b *testing.B) {
 	buf := make([]byte, 0, 256)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, err := appendSSEContentBlockDeltaText(buf[:0], idx, text)
-		if err != nil {
-			b.Fatal(err)
-		}
-		buf = raw[:0]
+		buf = appendSSEContentBlockDeltaText(buf[:0], idx, text)[:0]
 	}
 }
 
@@ -159,11 +147,7 @@ func BenchmarkAppendSSEContentBlockDeltaThinking_ReusedBuffer(b *testing.B) {
 	buf := make([]byte, 0, 256)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, err := appendSSEContentBlockDeltaThinking(buf[:0], idx, thinking)
-		if err != nil {
-			b.Fatal(err)
-		}
-		buf = raw[:0]
+		buf = appendSSEContentBlockDeltaThinking(buf[:0], idx, thinking)[:0]
 	}
 }
 
@@ -173,11 +157,7 @@ func BenchmarkAppendSSEContentBlockDeltaInputJSON_ReusedBuffer(b *testing.B) {
 	buf := make([]byte, 0, 256)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, err := appendSSEContentBlockDeltaInputJSON(buf[:0], idx, partialJSON)
-		if err != nil {
-			b.Fatal(err)
-		}
-		buf = raw[:0]
+		buf = appendSSEContentBlockDeltaInputJSON(buf[:0], idx, partialJSON)[:0]
 	}
 }
 
@@ -233,8 +213,7 @@ func BenchmarkAppendJSONBytes_RawASCII(b *testing.B) {
 	dst := make([]byte, 0, len(value)+2)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := appendJSONBytes(dst[:0], value)
-		_ = raw
+		_ = appendJSONBytes(dst[:0], value)
 	}
 }
 
@@ -243,8 +222,7 @@ func BenchmarkAppendJSONBytes_EscapedJSONLike(b *testing.B) {
 	dst := make([]byte, 0, len(value)+16)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := appendJSONBytes(dst[:0], value)
-		_ = raw
+		_ = appendJSONBytes(dst[:0], value)
 	}
 }
 
@@ -254,8 +232,7 @@ func BenchmarkMarshalContentBlockStartToolUse_Bytes(b *testing.B) {
 	name := "Write"
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := appendSSEContentBlockStartToolUse(nil, idx, id, name)
-		_ = raw
+		_ = appendSSEContentBlockStartToolUse(nil, idx, id, name)
 	}
 }
 
@@ -266,11 +243,7 @@ func BenchmarkAppendSSEContentBlockStartToolUse_ReusedBuffer(b *testing.B) {
 	buf := make([]byte, 0, 256)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, err := appendSSEContentBlockStartToolUse(buf[:0], idx, id, name)
-		if err != nil {
-			b.Fatal(err)
-		}
-		buf = raw[:0]
+		buf = appendSSEContentBlockStartToolUse(buf[:0], idx, id, name)[:0]
 	}
 }
 
@@ -278,8 +251,7 @@ func BenchmarkMarshalContentBlockStartText_Bytes(b *testing.B) {
 	idx := 3
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := marshalSSEContentBlockStartTextBytes(idx)
-		_ = raw
+		_ = appendSSEContentBlockStartText(make([]byte, 0, 96), idx)
 	}
 }
 
@@ -288,8 +260,7 @@ func BenchmarkMarshalContentBlockStartThinking_Bytes(b *testing.B) {
 	signature := "sig_123"
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := appendSSEContentBlockStartThinking(nil, idx, signature)
-		_ = raw
+		_ = appendSSEContentBlockStartThinking(nil, idx, signature)
 	}
 }
 
@@ -297,8 +268,7 @@ func BenchmarkMarshalContentBlockStop_Bytes(b *testing.B) {
 	idx := 3
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := marshalSSEContentBlockStopBytes(idx)
-		_ = raw
+		_ = appendSSEContentBlockStop(make([]byte, 0, 48), idx)
 	}
 }
 
@@ -307,8 +277,7 @@ func BenchmarkMarshalMessageDelta_Bytes(b *testing.B) {
 	outputTokens := 42
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, _ := marshalSSEMessageDeltaBytes(stopReason, outputTokens)
-		_ = raw
+		_ = appendSSEMessageDelta(make([]byte, 0, 88+len(stopReason)), stopReason, outputTokens)
 	}
 }
 
@@ -318,11 +287,7 @@ func BenchmarkAppendSSEMessageDelta_ReusedBuffer(b *testing.B) {
 	buf := make([]byte, 0, 256)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		raw, err := appendSSEMessageDelta(buf[:0], stopReason, outputTokens)
-		if err != nil {
-			b.Fatal(err)
-		}
-		buf = raw[:0]
+		buf = appendSSEMessageDelta(buf[:0], stopReason, outputTokens)[:0]
 	}
 }
 
@@ -334,7 +299,7 @@ func BenchmarkAppendSSEMessageDelta_ReusedBuffer(b *testing.B) {
 func BenchmarkStreamingRelayTextDeltaFrame(b *testing.B) {
 	const framesPerRun = 512
 	cfg := &config.Config{DebugEnabled: false}
-	logger := debug.New(false, false)
+	logger := debug.New(false)
 	defer logger.Close()
 
 	for _, size := range []int{8, 24, 128} {

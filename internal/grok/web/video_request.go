@@ -138,7 +138,7 @@ func normalizeVideoRequestAliases(req *VideosRequest) {
 	for _, value := range req.ReferenceImages {
 		appendReference(value)
 	}
-	req.InputReferences = uniqueStrings(req.InputReferences)
+	req.InputReferences = util.UniqueStrings(req.InputReferences)
 }
 
 // fillVideosRequestFromForm copies the video request fields from form values.
@@ -146,9 +146,9 @@ func normalizeVideoRequestAliases(req *VideosRequest) {
 func fillVideosRequestFromForm(req *VideosRequest, form url.Values) {
 	req.Model = strings.TrimSpace(form.Get("model"))
 	req.Prompt = strings.TrimSpace(form.Get("prompt"))
-	req.Seconds = parseIntLoose(firstNonEmpty(form.Get("seconds"), form.Get("duration"), form.Get("video_length")), 8)
-	req.Size = strings.TrimSpace(firstNonEmpty(form.Get("size"), form.Get("aspect_ratio")))
-	req.ResolutionName = strings.TrimSpace(firstNonEmpty(form.Get("resolution_name"), form.Get("resolution")))
+	req.Seconds = parseIntLoose(util.FirstNonEmpty(form.Get("seconds"), form.Get("duration"), form.Get("video_length")), 8)
+	req.Size = strings.TrimSpace(util.FirstNonEmpty(form.Get("size"), form.Get("aspect_ratio")))
+	req.ResolutionName = strings.TrimSpace(util.FirstNonEmpty(form.Get("resolution_name"), form.Get("resolution")))
 	req.Preset = strings.TrimSpace(form.Get("preset"))
 	for _, key := range []string{"input_reference", "input_references", "input_reference[]"} {
 		for _, value := range form[key] {
@@ -157,7 +157,7 @@ func fillVideosRequestFromForm(req *VideosRequest, form url.Values) {
 			}
 		}
 	}
-	req.InputReferences = uniqueStrings(req.InputReferences)
+	req.InputReferences = util.UniqueStrings(req.InputReferences)
 }
 
 func readVideoInputReferenceFiles(r *http.Request) ([]string, error) {

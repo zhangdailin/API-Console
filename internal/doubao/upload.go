@@ -28,6 +28,7 @@ import (
 	"orchids-api/internal/prompt"
 	"orchids-api/internal/store"
 	"orchids-api/internal/upstream"
+	"orchids-api/internal/util"
 )
 
 // uploadTenant and uploadScene are the values the chat input box sends for a
@@ -120,7 +121,7 @@ func (c *Client) uploadCredentials(ctx context.Context, jar cookieJar, scene str
 	}
 	creds := uploadCredentials{
 		ServiceID:    envelope.Data.ServiceID,
-		Host:         first(envelope.Data.UploadHost, "imagex.bytedanceapi.com"),
+		Host:         util.FirstNonEmpty(envelope.Data.UploadHost, "imagex.bytedanceapi.com"),
 		AccessKey:    envelope.Data.Token.AccessKey,
 		SecretKey:    envelope.Data.Token.SecretKey,
 		SessionToken: envelope.Data.Token.SessionToken,
@@ -527,7 +528,7 @@ func isImageBlock(block prompt.ContentBlock) bool {
 // data: URLs are accepted; a remote URL would make the gateway fetch arbitrary
 // addresses on the caller's behalf.
 func attachmentData(block prompt.ContentBlock) ([]byte, string, bool) {
-	name := first(block.FileName, block.URL, "attachment.bin")
+	name := util.FirstNonEmpty(block.FileName, block.URL, "attachment.bin")
 	switch block.Type {
 	case "image", "image_url", "input_image":
 		if block.Source != nil && block.Source.Data != "" {
@@ -599,7 +600,7 @@ func attachmentMessages(attachments []storeURI) []any {
 	out := make([]any, 0, len(attachments))
 	for _, attachment := range attachments {
 		entry := map[string]any{
-			"identifier":    randomUUID(),
+			"identifier":    util.RandomUUID(),
 			"review_state":  1,
 			"progress":      100,
 			"upload_status": 1,
@@ -629,9 +630,9 @@ func attachmentMessages(attachments []storeURI) []any {
 			entry["file"] = map[string]any{"name": attachment.Name, "uri": attachment.URI, "size": attachment.Size}
 		}
 		out = append(out, map[string]any{
-			"local_message_id": randomUUID(), "message_status": 0,
+			"local_message_id": util.RandomUUID(), "message_status": 0,
 			"content_block": []any{map[string]any{
-				"block_type": 10052, "block_id": randomUUID(), "parent_id": "",
+				"block_type": 10052, "block_id": util.RandomUUID(), "parent_id": "",
 				"meta_info": []any{}, "extra_info": map[string]any{}, "append_fields": []any{},
 				"content": map[string]any{"attachment_block": map[string]any{"attachments": []any{entry}}},
 			}},

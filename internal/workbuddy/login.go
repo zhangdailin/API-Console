@@ -19,9 +19,6 @@ const (
 	loginTTL = 15 * time.Minute
 	// loginInterval is the upstream poll cadence (the client uses 1s).
 	loginInterval = 2 * time.Second
-	// LoginClientVersion is appended to the login URL, as the desktop client
-	// does.
-	LoginClientVersion = clientVersion
 )
 
 // loginPort is the official WorkBuddy (www.workbuddy.ai) browser authorization
@@ -38,7 +35,6 @@ func loginPort() *provider.Login {
 		BuildVerifies: true,
 		Start: func(ctx context.Context, cfg *config.Config) (provider.LoginChallenge, error) {
 			client := NewFromAccount(nil, cfg)
-			defer client.Close()
 			state, authURL, err := client.StartAuthLogin(ctx, LoginClientVersion)
 			if err != nil {
 				return provider.LoginChallenge{}, err
@@ -53,7 +49,6 @@ func loginPort() *provider.Login {
 		},
 		Exchange: func(ctx context.Context, cfg *config.Config, challenge provider.LoginChallenge) (provider.LoginGrant, error) {
 			client := NewFromAccount(nil, cfg)
-			defer client.Close()
 			return client.PollAuthLogin(ctx, challenge.DeviceCode)
 		},
 		Build: func(ctx context.Context, cfg *config.Config, _ string, challenge provider.LoginChallenge, grant provider.LoginGrant) (*store.Account, error) {
@@ -82,12 +77,8 @@ func BuildLoginAccount(ctx context.Context, cfg *config.Config, state string, cr
 		Weight:                1,
 		Enabled:               true,
 	}
-	if acc.WorkBuddyExpiresAt.IsZero() && !creds.ExpiresAt.IsZero() {
-		acc.WorkBuddyExpiresAt = creds.ExpiresAt
-	}
 
 	client := NewFromAccount(acc, cfg)
-	defer client.Close()
 
 	// The access-token JWT already proves the identity; the profile endpoint only
 	// adds the display nickname, so its failure is not fatal.

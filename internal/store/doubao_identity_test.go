@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
 	"orchids-api/internal/testutil"
+
+	"github.com/alicebob/miniredis/v2"
 )
 
 func newDoubaoIdentityTestStore(t *testing.T) (*Store, *miniredis.Miniredis) {

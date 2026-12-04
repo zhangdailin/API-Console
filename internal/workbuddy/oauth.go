@@ -35,7 +35,7 @@ const authPollTimeout = 20 * time.Second
 // StartAuthLogin asks the upstream for a login transaction. The returned URL is
 // the official WorkBuddy login page; opening it and completing the Keycloak
 // sign-in authorizes the transaction identified by State.
-func (c *Client) StartAuthLogin(ctx context.Context, clientVersion string) (state, authURL string, err error) {
+func (c *Client) StartAuthLogin(ctx context.Context, LoginClientVersion string) (state, authURL string, err error) {
 	if c == nil {
 		return "", "", fmt.Errorf("workbuddy client is nil")
 	}
@@ -70,10 +70,10 @@ func (c *Client) StartAuthLogin(ctx context.Context, clientVersion string) (stat
 	if state == "" || authURL == "" {
 		return "", "", fmt.Errorf("%w: auth response is missing state or authUrl", ErrAuthRejected)
 	}
-	if clientVersion != "" {
+	if LoginClientVersion != "" {
 		if parsed, parseErr := url.Parse(authURL); parseErr == nil && parsed.Query().Get("version") == "" {
 			query := parsed.Query()
-			query.Set("version", clientVersion)
+			query.Set("version", LoginClientVersion)
 			parsed.RawQuery = query.Encode()
 			authURL = parsed.String()
 		}

@@ -16,18 +16,7 @@ import (
 // (all matching accounts are cooling down for the requested model)"), and the
 // same condition is answered by the shared classification below with the status
 // it actually implies.
-const (
-	grokResponseAccountUnavailableMessage = "No Grok account is currently available for this response. Retry later, or check the account pool in Admin UI."
-	grokModelAccountUnavailableMessage    = "No upstream account is currently available for this model. Retry later or add capacity."
-)
-
-// grokPoolAnswer is the shared pool-failure answer (grokbase.PoolAnswer).
-type grokPoolAnswer = grokbase.PoolAnswer
-
-// classifyGrokPoolFailure is grokbase.ClassifyPoolFailure.
-func classifyGrokPoolFailure(err error, fallbackCode, fallbackMessage string) grokPoolAnswer {
-	return grokbase.ClassifyPoolFailure(err, fallbackCode, fallbackMessage)
-}
+const grokModelAccountUnavailableMessage = "No upstream account is currently available for this model. Retry later or add capacity."
 
 // writeGrokNoAccountError answers a request the chat/completions plane could not
 // serve because the account pool had no usable credential. It is not the
@@ -39,7 +28,7 @@ func writeGrokNoAccountError(w http.ResponseWriter, err error) {
 	if writeMediaUnavailable(w, err) {
 		return
 	}
-	answer := classifyGrokPoolFailure(err, "upstream_unavailable", grokModelAccountUnavailableMessage)
+	answer := grokbase.ClassifyPoolFailure(err, "upstream_unavailable", grokModelAccountUnavailableMessage)
 	httpserver.WriteErrorCode(w, answer.Status, answer.Code, answer.Message)
 }
 

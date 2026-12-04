@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
 	"orchids-api/internal/config"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
 	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
+
+	"github.com/alicebob/miniredis/v2"
 )
 
 func TestRestrictionPersistsAcrossClientsAndSkipsAllEntrances(t *testing.T) {

@@ -51,7 +51,7 @@ func validateGenerationPolicy(live, generate bool, model string, maxCredits floa
 	}
 	if generate {
 		name := strings.ToLower(strings.TrimSpace(model))
-		if !modelID.MatchString(model) || name == "auto" || strings.HasPrefix(name, "auto-") || strings.Contains(name, "cli-agent-auto") || strings.Contains(name, "computer-use-agent") {
+		if !warpproto.ValidModelID(model) || name == "auto" || strings.HasPrefix(name, "auto-") || strings.Contains(name, "cli-agent-auto") || strings.Contains(name, "computer-use-agent") {
 			return errors.New("automatic routing and subagent model aliases are disabled in the minimal probe")
 		}
 	}

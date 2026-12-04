@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"orchids-api/internal/httpclient"
+	"orchids-api/internal/util"
 )
 
 const (
@@ -57,7 +58,7 @@ func (c *Client) fetchURLText(ctx context.Context, rawURL string) (string, bool,
 		return "", false, err
 	}
 	if !isTextPayload(body, response.Header.Get("Content-Type")) {
-		return "", false, fmt.Errorf("url content is not text (%s)", first(response.Header.Get("Content-Type"), "unknown type"))
+		return "", false, fmt.Errorf("url content is not text (%s)", util.FirstNonEmpty(response.Header.Get("Content-Type"), "unknown type"))
 	}
 	truncated := len(body) > urlTextMaxBytes
 	if truncated {

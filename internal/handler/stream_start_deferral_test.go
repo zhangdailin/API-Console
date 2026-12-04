@@ -81,7 +81,7 @@ func TestSharedRefusalRecoversInsideSingleRequest(t *testing.T) {
 // or a failure can no longer be answered with a status.
 func TestStreamOpensOnlyWhenThereIsSomethingToSend(t *testing.T) {
 	rec := newFlushRecorder()
-	sh := newStreamHandler(&config.Config{}, rec, debug.New(false, false), true, adapter.FormatAnthropic)
+	sh := newStreamHandler(&config.Config{}, rec, debug.New(false), true, adapter.FormatAnthropic)
 	defer sh.release()
 	sh.pendingModel = "qwen3.8-flash"
 
@@ -106,7 +106,7 @@ func TestStreamOpensOnlyWhenThereIsSomethingToSend(t *testing.T) {
 // a queue refusal even after the watchdog's first 15-second tick.
 func TestKeepAliveDoesNotCommitSilentStream(t *testing.T) {
 	rec := newFlushRecorder()
-	sh := newStreamHandler(&config.Config{}, rec, debug.New(false, false), true, adapter.FormatAnthropic)
+	sh := newStreamHandler(&config.Config{}, rec, debug.New(false), true, adapter.FormatAnthropic)
 	defer sh.release()
 	sh.pendingModel = "qwen3.8-flash"
 
@@ -122,7 +122,7 @@ func TestKeepAliveDoesNotCommitSilentStream(t *testing.T) {
 // seconds of silence, while the gateway was still waiting on the upstream.
 func TestKeepAliveOpensAStreamSilentPastTheProxyWindow(t *testing.T) {
 	rec := newFlushRecorder()
-	sh := newStreamHandler(&config.Config{}, rec, debug.New(false, false), true, adapter.FormatAnthropic)
+	sh := newStreamHandler(&config.Config{}, rec, debug.New(false), true, adapter.FormatAnthropic)
 	defer sh.release()
 	sh.pendingModel = "qwen3.8-max"
 	sh.startTime = time.Now().Add(-silentCommitAfter)
@@ -143,7 +143,7 @@ func TestKeepAliveOpensAStreamSilentPastTheProxyWindow(t *testing.T) {
 // after an actual content block has committed the response.
 func TestKeepAliveContinuesAfterStreamOpens(t *testing.T) {
 	rec := newFlushRecorder()
-	sh := newStreamHandler(&config.Config{}, rec, debug.New(false, false), true, adapter.FormatAnthropic)
+	sh := newStreamHandler(&config.Config{}, rec, debug.New(false), true, adapter.FormatAnthropic)
 	defer sh.release()
 	sh.pendingModel = "qwen3.8-flash"
 	sh.handleMessage(upstream.SSEMessage{Type: "model.text-delta", Event: map[string]any{"delta": "hello"}})
@@ -161,7 +161,7 @@ func TestKeepAliveFormatFollowsTheProtocol(t *testing.T) {
 		adapter.FormatOpenAI:    sseKeepAlive,
 	} {
 		rec := newFlushRecorder()
-		sh := newStreamHandler(&config.Config{}, rec, debug.New(false, false), true, format)
+		sh := newStreamHandler(&config.Config{}, rec, debug.New(false), true, format)
 		sh.pendingModel = "qwen3.8-flash"
 		sh.handleMessage(upstream.SSEMessage{Type: "model.text-delta", Event: map[string]any{"delta": "hello"}})
 		before := rec.buf.Len()
@@ -180,7 +180,7 @@ func TestKeepAliveFormatFollowsTheProtocol(t *testing.T) {
 // client receives a stop for a message that never started.
 func TestTerminalOnlyResponseStillOpensTheStream(t *testing.T) {
 	rec := newFlushRecorder()
-	sh := newStreamHandler(&config.Config{}, rec, debug.New(false, false), true, adapter.FormatAnthropic)
+	sh := newStreamHandler(&config.Config{}, rec, debug.New(false), true, adapter.FormatAnthropic)
 	defer sh.release()
 	sh.pendingModel = "qwen3.8-flash"
 

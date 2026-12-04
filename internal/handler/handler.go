@@ -29,6 +29,7 @@ import (
 	"orchids-api/internal/prompt"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/tiktoken"
 	"orchids-api/internal/upstream"
 	"orchids-api/internal/util"
 )
@@ -323,7 +324,7 @@ func (h *Handler) handleMessages(w http.ResponseWriter, r *http.Request, prepare
 
 	// Initialize debug logging
 	cfg := h.configSnapshot()
-	logger := debug.NewForContext(r.Context(), cfg.DebugEnabled, cfg.DebugLogSSE)
+	logger := debug.NewForContext(r.Context(), cfg.DebugEnabled)
 	defer logger.Close()
 	verboseDiagnostics := logutil.VerboseDiagnosticsEnabled()
 
@@ -523,9 +524,6 @@ func (h *Handler) handleMessages(w http.ResponseWriter, r *http.Request, prepare
 	// reservation from this point through the complete SSE prevents concurrent
 	// requests from racing past a per-account limit before either increments it.
 
-	// Build the prompt (V2 Markdown format)
-	startBuild := time.Now()
-	logutil.DebugIf(verboseDiagnostics, "Starting prompt build...", "conversation_id", conversationKey)
 	// Map the model (so the upstream request and the prompt agree)
 	mappedModel := mapModel(req.Model)
 	if passthroughChannel != "" {
@@ -537,11 +535,6 @@ func (h *Handler) handleMessages(w http.ResponseWriter, r *http.Request, prepare
 		// A passthrough channel labels its placeholder; an empty one leaves the
 		// bare "request".
 		builtPrompt = strings.TrimSpace(passthroughChannel + " request")
-	}
-	buildDuration := time.Since(startBuild)
-	if verboseDiagnostics {
-		slog.Debug("Prompt build completed", "duration", buildDuration)
-		slog.Debug("[Performance] BuildPromptAndHistory", "duration", buildDuration)
 	}
 
 	logutil.DebugIf(verboseDiagnostics, "Model mapping", "original", req.Model, "mapped", mappedModel)
@@ -579,7 +572,16 @@ func (h *Handler) handleMessages(w http.ResponseWriter, r *http.Request, prepare
 	logutil.DebugIf(verboseDiagnostics, "Checkpoint: LogConvertedPrompt")
 	logger.LogConvertedPrompt(builtPrompt)
 
-	breakdown := estimateInputTokenBreakdown(builtPrompt, effectiveTools)
+	breakdown := estimateRequestTokenBreakdown(ClaudeRequest{
+		System:   req.System,
+		Messages: req.Messages,
+		Tools:    effectiveTools,
+	})
+	if gateNoTools {
+		gateTokens := tiktoken.EstimateTextTokens(toolGateMessage)
+		breakdown.BasePromptTokens += gateTokens
+		breakdown.Total += gateTokens
+	}
 	breakdownProfile := passthroughChannel
 	if verboseDiagnostics {
 		slog.Debug(
@@ -610,7 +612,7 @@ func (h *Handler) handleMessages(w http.ResponseWriter, r *http.Request, prepare
 	sh := newStreamHandler(cfg, w, logger, isStream, responseFormat)
 	sh.cancelUpstream = cancelUpstream
 	sh.canonicalWireUsage = responseFormat == adapter.FormatOpenAI || chatwire.SourceOperation(r.Context()) == "responses"
-	sh.setAllowedToolNames(declaredToolNames(effectiveTools))
+	sh.setAllowedTools(effectiveTools)
 	sh.setDisallowToolCalls(gateNoTools)
 	// The compiled schema gates the finished answer; a request that declared no
 	// schema installs a nil check and behaves exactly as before.

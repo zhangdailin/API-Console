@@ -77,7 +77,7 @@ func (c *Client) uploadDirectAttachment(ctx context.Context, token, filename, mi
 		return "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &grokUpstreamError{status: resp.StatusCode, body: string(raw), header: resp.Header}
+		return "", &grokUpstreamError{Status: resp.StatusCode, Body: string(raw), Header: resp.Header}
 	}
 	var value struct {
 		UploadID      string          `json:"uploadId"`

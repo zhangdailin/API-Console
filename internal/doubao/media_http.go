@@ -334,8 +334,8 @@ func parseMediaRequest(w http.ResponseWriter, r *http.Request, model string) (me
 			}
 			return req, nil, err
 		}
-		req.Model = first(fields.Model, model)
-		req.Prompt, req.Ratio, req.Format = fields.Prompt, first(fields.Ratio, fields.AspectRatio, fields.Size), first(fields.ResponseFormat, "url")
+		req.Model = util.FirstNonEmpty(fields.Model, model)
+		req.Prompt, req.Ratio, req.Format = fields.Prompt, util.FirstNonEmpty(fields.Ratio, fields.AspectRatio, fields.Size), util.FirstNonEmpty(fields.ResponseFormat, "url")
 		if fields.Count != nil {
 			req.Count = *fields.Count
 		}
@@ -415,7 +415,7 @@ func parseImageInput(raw json.RawMessage) (imageInput, error) {
 	if err := json.Unmarshal(raw, &object); err != nil {
 		return imageInput{}, err
 	}
-	input := imageInput{raw: first(object.URL, object.ImageURL, object.Base64), fileID: object.FileID}
+	input := imageInput{raw: util.FirstNonEmpty(object.URL, object.ImageURL, object.Base64), fileID: object.FileID}
 	if (input.raw == "") == (input.fileID == "") {
 		return imageInput{}, errInvalidAttachment
 	}

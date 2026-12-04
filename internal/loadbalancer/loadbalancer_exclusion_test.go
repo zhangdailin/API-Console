@@ -21,7 +21,7 @@ func TestGetNextAccountExcludingByChannelWithTracker_AllRateLimitedReturnsHelpfu
 		cacheExpires: now.Add(time.Minute),
 	}
 
-	_, err := lb.GetNextAccountExcludingByChannelWithTracker(context.Background(), nil, "workbuddy", nil)
+	_, err := lb.GetNextAccountExcludingByChannelWithTrackerFilter(context.Background(), nil, "workbuddy", nil, nil)
 	testutil.False(t, err == nil, "expected rate-limited selector error, got nil")
 	testutil.MustContain(t, err.Error(), "all matching accounts are rate-limited or cooling down")
 }
@@ -42,7 +42,7 @@ func TestGetNextAccountExcludingByChannelWithTracker_AllAllowanceParkedNamesTheA
 		cacheExpires: now.Add(time.Minute),
 	}
 
-	_, err := lb.GetNextAccountExcludingByChannelWithTracker(context.Background(), nil, "workbuddy", nil)
+	_, err := lb.GetNextAccountExcludingByChannelWithTrackerFilter(context.Background(), nil, "workbuddy", nil, nil)
 	testutil.False(t, err == nil, "expected an allowance-parked selector error, got nil")
 	testutil.MustContain(t, err.Error(), "have exhausted their allowance")
 }
@@ -95,7 +95,7 @@ func TestGetNextAccountExcludingByChannelWithTracker_MixedPoolNamesTheSplit(t *t
 		cacheExpires: now.Add(time.Minute),
 	}
 
-	_, err := lb.GetNextAccountExcludingByChannelWithTracker(context.Background(), nil, "workbuddy", nil)
+	_, err := lb.GetNextAccountExcludingByChannelWithTrackerFilter(context.Background(), nil, "workbuddy", nil, nil)
 	testutil.False(t, err == nil, "expected a mixed-pool selector error, got nil")
 	message := err.Error()
 	testutil.MustContain(t, message, "rate-limited or cooling down")
@@ -121,6 +121,6 @@ func TestGetNextAccountExcludingByChannelWithTracker_RejectsSingleAccountAtLimit
 		cacheExpires: now.Add(time.Minute),
 	}
 
-	_, err := lb.GetNextAccountExcludingByChannelWithTracker(context.Background(), nil, "grok", tracker)
+	_, err := lb.GetNextAccountExcludingByChannelWithTrackerFilter(context.Background(), nil, "grok", tracker, nil)
 	testutil.Falsef(t, err == nil || !strings.Contains(err.Error(), "concurrency limit"), "expected concurrency limit error, got %v", err)
 }

@@ -36,8 +36,13 @@ func waitScopedRateLimit(ctx context.Context, provider, token, model string, rat
 		return err
 	}
 	if remaining > 0 {
-		// Web classifies upstream failures from this text; keep its shape.
-		return fmt.Errorf("grok upstream status=429 body=too_many_requests team %s model %s cooling down; retry-after=%s", q.Identity, q.Model, remaining.Round(time.Second))
+		// Web classifies upstream failures from this text; keep its shape while
+		// returning the shared typed UpstreamError.
+		return &grokUpstreamError{
+			Status: http.StatusTooManyRequests,
+			Header: http.Header{"Retry-After": {fmt.Sprint(int64((remaining + time.Second - 1) / time.Second))}},
+			Body:   fmt.Sprintf("too_many_requests team %s model %s cooling down; retry-after=%s", q.Identity, q.Model, remaining.Round(time.Second)),
+		}
 	}
 	return ratelimit.WaitPacing(ctx, identity, rate)
 }

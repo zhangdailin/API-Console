@@ -163,9 +163,9 @@
     return fmtInt(num);
   }
 
-  function fmtRate(rate, samples) {
+  function fmtRate(rate, samples, digits = 3) {
     if (!samples) return '暂无样本';
-    return (rate * 100).toFixed(3) + '%';
+    return (rate * 100).toFixed(digits) + '%';
   }
 
   // fmtMs prints a latency at the precision an operator reads: milliseconds
@@ -932,11 +932,6 @@
     { className: 'ops-mx-throttled', label: '限流' },
   ];
 
-  function formatRate(rate, samples) {
-    if (!samples) return '暂无样本';
-    return (rate * 100).toFixed(1) + '%';
-  }
-
   function matrixRow(label, row, options) {
     const tr = make('tr', options.isModel ? 'is-model' : 'is-channel');
 
@@ -967,7 +962,7 @@
         : `${row.accounts_available} / ${row.accounts_enabled}` + (row.accounts_needing_login ? `（需登录 ${row.accounts_needing_login}）` : ''));
     const samples = options.isModel ? row.samples || 0 : (row.summary && row.summary.samples) || 0;
     const r = options.isModel ? row.success_rate || 0 : (row.summary && row.summary.success_rate) || 0;
-    const rate = make('td', samples ? '' : 'ops-empty', formatRate(r, samples));
+    const rate = make('td', samples ? '' : 'ops-empty', fmtRate(r, samples, 1));
     // A model's first-token figure needs its own sample count: "no sample" and
     // "0 ms" must not look the same, and a rate limit produces no token at all.
     const ttftSamples = row.first_token_samples || 0;

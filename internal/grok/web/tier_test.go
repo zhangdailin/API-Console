@@ -43,9 +43,9 @@ func TestWeeklyCreditsDistinguishesPaidFromFree(t *testing.T) {
 }
 
 func TestLiteImagePayloadIsAPlainFastChat(t *testing.T) {
-	lite, ok := ResolveModel("grok-imagine-image-lite")
+	_, ok := ResolveModel("grok-imagine-image-lite")
 	testutil.True(t, ok)
-	payload := New(nil).appChatImagePayload(lite, "a red boat", "", 1)
+	payload := New(nil).appChatImagePayload("a red boat")
 	raw, _ := json.Marshal(payload)
 	text := string(raw)
 	// grok.com refuses image-model fields for Free accounts.

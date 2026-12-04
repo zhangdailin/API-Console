@@ -150,7 +150,7 @@ func (h *Handler) doSingleAccountRequest(
 	if sess == nil || strings.TrimSpace(sess.token) == "" {
 		return nil, fmt.Errorf("empty chat session")
 	}
-	client := h.currentClient()
+	client := h.webClient()
 	if client == nil {
 		return nil, fmt.Errorf("grok client not configured")
 	}
@@ -217,7 +217,7 @@ func (h *Handler) doAutoSwitchRequest(
 	if payload == nil {
 		return nil, fmt.Errorf("empty payload")
 	}
-	client := h.currentClient()
+	client := h.webClient()
 	if client == nil {
 		return nil, fmt.Errorf("grok client not configured")
 	}

@@ -155,7 +155,7 @@ func storedVideoJobFromRuntime(job *videoJob) *store.StoredVideoJob {
 		return nil
 	}
 	stored := job.StoredVideoJob
-	stored.OwnerHash = firstNonEmpty(stored.OwnerHash, "anonymous")
+	stored.OwnerHash = util.FirstNonEmpty(stored.OwnerHash, "anonymous")
 	stored.Prompt = truncateVideoJobText(stored.Prompt, 64<<10)
 	stored.ContentName = videoContentName(stored.ContentPath)
 	stored.ErrorCode = truncateVideoJobText(videoJobErrorField(job.Error, "code"), 256)
@@ -302,7 +302,7 @@ func (h *Handler) HandleVideosCreate(w http.ResponseWriter, r *http.Request) {
 	if req.Seconds == 0 {
 		req.Seconds = 8
 	}
-	req.Model = normalizeModelID(firstNonEmpty(req.Model, "grok-imagine-video"))
+	req.Model = normalizeModelID(util.FirstNonEmpty(req.Model, "grok-imagine-video"))
 	if !httpserver.RequireAPIKeyModel(w, r, req.Model) {
 		return
 	}
@@ -338,7 +338,7 @@ func (req VideosRequest) videoConfig(spec ModelSpec) (*VideoConfig, error) {
 		VideoLength:    req.Seconds,
 		ResolutionName: req.ResolutionName,
 		Preset:         req.Preset,
-		Size:           firstNonEmpty(req.Size, "16:9"),
+		Size:           util.FirstNonEmpty(req.Size, "16:9"),
 	}, spec, len(req.InputReferences))
 }
 
@@ -348,7 +348,7 @@ func (h *Handler) startVideoJob(w http.ResponseWriter, r *http.Request, req Vide
 		writeGrokUpstreamError(w, err)
 		return
 	}
-	h.enqueueVideo(w, r, req, cfg, spec.UpstreamModel, "web", firstNonEmpty(cfg.ResolutionName, req.ResolutionName),
+	h.enqueueVideo(w, r, req, cfg, spec.UpstreamModel, "web", util.FirstNonEmpty(cfg.ResolutionName, req.ResolutionName),
 		func(ctx context.Context, job *videoJob) { h.runVideoCreateJob(ctx, job, spec, cfg) })
 }
 
@@ -363,7 +363,7 @@ func (h *Handler) enqueueVideo(w http.ResponseWriter, r *http.Request, req Video
 			Model:     req.Model,
 			Prompt:    req.Prompt,
 			Seconds:   cfg.VideoLength,
-			Size:      firstNonEmpty(cfg.Size, req.Size, cfg.AspectRatio),
+			Size:      util.FirstNonEmpty(cfg.Size, req.Size, cfg.AspectRatio),
 			Quality:   "standard",
 			CreatedAt: time.Now().Unix(),
 			Status:    "queued",

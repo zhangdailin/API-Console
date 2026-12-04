@@ -24,7 +24,7 @@ func TestStreamHandler_TokensUsed_OverridesEstimation(t *testing.T) {
 }
 
 func TestStreamHandler_UsageMissingFieldsKeepLocalEstimate(t *testing.T) {
-	sh := newStreamHandler(&config.Config{}, newFlushRecorder(), debug.New(false, false), false, adapter.FormatAnthropic)
+	sh := newStreamHandler(&config.Config{}, newFlushRecorder(), debug.New(false), false, adapter.FormatAnthropic)
 	defer sh.release()
 	sh.inputTokens, sh.outputTokens = 31, 17
 	sh.applyUpstreamUsageTokens(map[string]any{"output_tokens": 9})
@@ -36,7 +36,7 @@ func TestStreamHandler_UsageMissingFieldsKeepLocalEstimate(t *testing.T) {
 }
 
 func TestStreamHandler_DetailedUsageIsAssignedIdempotently(t *testing.T) {
-	sh := newStreamHandler(&config.Config{}, newFlushRecorder(), debug.New(false, false), false, adapter.FormatAnthropic)
+	sh := newStreamHandler(&config.Config{}, newFlushRecorder(), debug.New(false), false, adapter.FormatAnthropic)
 	defer sh.release()
 	usage := map[string]any{
 		"inputTokens": 1000, "outputTokens": 20, "cacheReadTokens": 900,

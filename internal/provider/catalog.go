@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"orchids-api/internal/refreshqueue"
 	"orchids-api/internal/store"
 )
 
@@ -109,29 +110,61 @@ func PersistSnapshot(ctx context.Context, s *store.Store, acc *store.Account, ca
 	}
 }
 
-// SnapshotRow is the part of a stored catalog row every row-snapshot channel
-// writes. A channel reads the fields its own feed carries and ignores the rest.
-type SnapshotRow struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name"`
+// EncodeSnapshotRows encodes observed catalog items into compact JSON strings,
+// returning nil when no valid row was produced.
+func EncodeSnapshotRows[S, R any](items []S, encode func(S) (R, bool)) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	rows := make([]string, 0, len(items))
+	for _, item := range items {
+		row, ok := encode(item)
+		if !ok {
+			continue
+		}
+		raw, err := json.Marshal(row)
+		if err != nil {
+			continue
+		}
+		rows = append(rows, string(raw))
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return rows
 }
 
-// ParseSnapshotRows decodes the JSON rows of a stored snapshot. A row that is
-// not a JSON object — a bare identifier written by an older build — is skipped
-// rather than guessed at.
-func ParseSnapshotRows(rows []string) []SnapshotRow {
-	out := make([]SnapshotRow, 0, len(rows))
+// DecodeSnapshotRows decodes the JSON object rows of a stored catalog snapshot,
+// skipping legacy non-object entries.
+func DecodeSnapshotRows[R any](rows []string) []R {
+	out := make([]R, 0, len(rows))
 	for _, raw := range rows {
 		trimmed := strings.TrimSpace(raw)
 		if !strings.HasPrefix(trimmed, "{") {
 			continue
 		}
-		row := SnapshotRow{}
+		var row R
 		if json.Unmarshal([]byte(trimmed), &row) != nil {
 			continue
 		}
 		out = append(out, row)
 	}
 	return out
+}
+
+// RefreshDue reports whether a periodic provider observation timestamp has aged
+// past HealthRefreshInterval.
+func RefreshDue(syncedAt, now time.Time) bool {
+	return syncedAt.IsZero() || now.Sub(syncedAt) >= HealthRefreshInterval
+}
+
+// MaintainUnderLease runs fn while holding the account's refresh lease and logs
+// debugAlreadyMsg when another worker is already refreshing the account.
+func MaintainUnderLease(acc *store.Account, debugAlreadyMsg string, fn func()) {
+	if acc == nil {
+		return
+	}
+	if !refreshqueue.WithLease(acc.ID, fn) {
+		slog.Debug(debugAlreadyMsg, "account_id", acc.ID)
+	}
 }

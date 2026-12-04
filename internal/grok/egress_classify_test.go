@@ -57,8 +57,8 @@ func TestClassifyUpstreamError_Typed(t *testing.T) {
 		err  error
 		want UpstreamErrorKind
 	}{
-		{name: "plain 403", err: &grokUpstreamError{status: 403, body: "forbidden"}, want: UpstreamErrorGenericForbidden},
-		{name: "blocked-user", err: &grokUpstreamError{status: 403, body: `{"code":"blocked-user"}`}, want: UpstreamErrorAccountBlock},
+		{name: "plain 403", err: &grokUpstreamError{Status: 403, Body: "forbidden"}, want: UpstreamErrorGenericForbidden},
+		{name: "blocked-user", err: &grokUpstreamError{Status: 403, Body: `{"code":"blocked-user"}`}, want: UpstreamErrorAccountBlock},
 		{name: "nil", err: nil, want: UpstreamErrorUnknown},
 	}
 	for _, c := range cases {

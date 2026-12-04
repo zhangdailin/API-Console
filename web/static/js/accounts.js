@@ -226,7 +226,6 @@ function startOfficialLogin(provider) {
   if (type !== document.getElementById('accountType')?.value) return;
   return ACCOUNT_LOGIN_DRIVERS[type]?.()?.start();
 }
-function resetGrokDeviceLoginStatus() { grokDeviceLogin.reset(); }
 function stopGrokDeviceLogin() { grokDeviceLogin.stop(); }
 
 function accountTypeLabel(type) { return window.OrchidsProviderRegistry?.label(type) || String(type || "").trim(); }
@@ -1042,12 +1041,13 @@ function openModal(account = null) {
 // popup); opening the modal must never navigate the operator anywhere.
 function stopOfficialLogin(provider, statusId, linkId = "") {
   const login = globalThis[provider];
-  if (login && typeof login.stop === "function") login.stop();
+  login?.stop?.();
+  login?.reset?.();
   const statusNode = document.getElementById(statusId);
   if (statusNode) {
     statusNode.hidden = true;
     statusNode.textContent = "";
-    if (statusNode.classList) statusNode.classList.remove("is-active", "is-error");
+    statusNode.classList?.remove("is-active", "is-error");
   }
   if (linkId) {
     const linkNode = document.getElementById(linkId);
@@ -1055,25 +1055,17 @@ function stopOfficialLogin(provider, statusId, linkId = "") {
   }
 }
 
-function stopWorkBuddyLogin() { stopOfficialLogin("WorkBuddyLogin", "workbuddyLoginStatus"); }
-function stopClineLogin() { stopOfficialLogin("ClineLogin", "clineLoginStatus", "clineLoginLink"); }
-function stopWarpLogin() {
-  stopOfficialLogin("WarpLogin", "warpLoginStatus", "warpLoginLink");
-  globalThis.WarpLogin?.reset?.();
-}
-function stopDoubaoLogin() { globalThis.DoubaoLogin?.stop?.(); }
-
 function resetAccountLogin() {
-  stopGrokDeviceLogin(true);
-  resetGrokDeviceLoginStatus();
-  stopWorkBuddyLogin();
-  stopClineLogin();
-  stopWarpLogin();
+  stopGrokDeviceLogin();
+  grokDeviceLogin.reset();
+  stopOfficialLogin("WorkBuddyLogin", "workbuddyLoginStatus", "workbuddyLoginLink");
+  stopOfficialLogin("ClineLogin", "clineLoginStatus", "clineLoginLink");
+  stopOfficialLogin("WarpLogin", "warpLoginStatus", "warpLoginLink");
 }
 
 function closeModal() {
   resetAccountLogin();
-  stopDoubaoLogin();
+  globalThis.DoubaoLogin?.stop?.();
   ConsoleUI.modal("accountModal", false);
 }
 

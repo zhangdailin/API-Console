@@ -71,13 +71,7 @@ func Default() Definition {
 }
 
 func GenericPrefixes() []string {
-	out := []string{}
-	for _, definition := range definitions {
-		if definition.Generic {
-			out = append(out, PrefixesFor(definition.ID)...)
-		}
-	}
-	return out
+	return GenericPrefixesExcept()
 }
 
 func AllPrefixes() []string {

@@ -260,11 +260,7 @@ func (h *streamHandler) writeStreamError(category, message string) {
 	middleware.MarkStreamFailure(h.w)
 
 	if h.responseFormat == adapter.FormatOpenAI {
-		data, err := marshalOpenAIErrorBytes(category, message)
-		if err != nil {
-			slog.Error("Failed to marshal stream error", "error", err)
-			return
-		}
+		data := appendOpenAIError(make([]byte, 0, 96+len(category)+len(message)), category, message)
 		if err := h.writeStreamFrameLocked("", data); err != nil {
 			h.markWriteErrorLocked("error", err)
 			return
@@ -274,11 +270,7 @@ func (h *streamHandler) writeStreamError(category, message string) {
 			return
 		}
 	} else {
-		data, err := marshalAnthropicErrorBytes(category, message)
-		if err != nil {
-			slog.Error("Failed to marshal stream error", "error", err)
-			return
-		}
+		data := appendAnthropicError(make([]byte, 0, 64+len(category)+len(message)), category, message)
 		if err := h.writeStreamFrameLocked("error", data); err != nil {
 			h.markWriteErrorLocked("error", err)
 			return

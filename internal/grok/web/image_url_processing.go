@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/url"
+	"orchids-api/internal/util"
 	"path"
 	"regexp"
 	"sort"
@@ -38,7 +39,7 @@ func extractImageURLsFromText(s string) []string {
 	if len(m) == 0 {
 		return nil
 	}
-	return uniqueStrings(m)
+	return util.UniqueStrings(m)
 }
 
 func extractGrokAssetPathsFromText(s string) []string {
@@ -56,7 +57,7 @@ func extractGrokAssetPathsFromText(s string) []string {
 			out = append(out, m[1])
 		}
 	}
-	return uniqueStrings(out)
+	return util.UniqueStrings(out)
 }
 
 // preferFullOverPart drops "-part-0" preview variants when the corresponding full URL is present.
@@ -98,7 +99,7 @@ func selectImageURLs(urls []string, preferGrok bool, n int) []string {
 		u     string
 		score int
 	}
-	input := uniqueStrings(urls)
+	input := util.UniqueStrings(urls)
 	all := make([]scored, 0, len(input))
 	preferred := make([]scored, 0, len(input))
 	for _, u := range input {

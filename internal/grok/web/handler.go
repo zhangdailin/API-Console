@@ -197,14 +197,7 @@ func (h *Handler) connTrackerSnapshot() loadbalancer.ConnTracker {
 	if h == nil {
 		return nil
 	}
-	h.runtimeMu.RLock()
-	tracker := h.connTracker
-	h.runtimeMu.RUnlock()
-	return tracker
-}
-
-func (h *Handler) currentClient() *Client {
-	return h.webClient()
+	return util.ReadSnapshot(&h.runtimeMu, &h.connTracker)
 }
 
 // grokSSOTokenRaw returns the raw SSO credential for an account, preferring the

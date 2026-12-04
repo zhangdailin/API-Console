@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
-	"google.golang.org/protobuf/proto"
 	"orchids-api/internal/config"
 	apperrors "orchids-api/internal/errors"
 	"orchids-api/internal/prompt"
@@ -20,6 +18,9 @@ import (
 	"orchids-api/internal/store"
 	"orchids-api/internal/testutil"
 	"orchids-api/internal/upstream"
+
+	warpapi "github.com/warpdotdev/warp-proto-apis/apis/multi_agent/v1/gen/go"
+	"google.golang.org/protobuf/proto"
 )
 
 func testAccount() *store.Account {

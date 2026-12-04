@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"orchids-api/internal/httpclient"
+	"orchids-api/internal/util"
 	"strings"
 	"time"
 )
@@ -56,9 +57,9 @@ func ParseSessionIdentity(body []byte) (AccountIdentity, error) {
 		return AccountIdentity{}, errGrokSessionBlocked
 	}
 	identity := AccountIdentity{
-		UserID: firstNonEmpty(value.Session.UserID, value.User.ID, value.User.UserID, value.User.Sub, value.ID, value.UserID, value.Sub),
-		Email:  firstNonEmpty(value.Session.Email, value.User.Email, value.Email),
-		TeamID: firstNonEmpty(value.Session.OrganizationID, value.User.TeamID, value.TeamID),
+		UserID: util.FirstNonEmpty(value.Session.UserID, value.User.ID, value.User.UserID, value.User.Sub, value.ID, value.UserID, value.Sub),
+		Email:  util.FirstNonEmpty(value.Session.Email, value.User.Email, value.Email),
+		TeamID: util.FirstNonEmpty(value.Session.OrganizationID, value.User.TeamID, value.TeamID),
 	}
 	if identity.UserID == "" && identity.Email == "" {
 		return AccountIdentity{}, fmt.Errorf("grok session missing account identity")

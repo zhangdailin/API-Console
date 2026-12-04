@@ -17,6 +17,7 @@ import (
 	"orchids-api/internal/config"
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/util"
 )
 
 var (
@@ -147,7 +148,7 @@ func decodeQRResponse(raw []byte) (qrPayload, string) {
 		_ = json.Unmarshal(raw, &payload)
 	}
 	detail := fmt.Sprintf("error_code=%d", payload.ErrorCode)
-	if message := first(payload.Description, payload.Message); message != "" {
+	if message := util.FirstNonEmpty(payload.Description, payload.Message); message != "" {
 		detail += " description=" + compactError(message)
 	}
 	if payload.Token == "" || payload.IndexURL == "" {
@@ -233,5 +234,5 @@ func buildLogin(_ context.Context, _ *config.Config, _ string, _ provider.LoginC
 	if !ok {
 		return nil, ErrLoginRejected
 	}
-	return &store.Account{Name: first(value.info.Name, value.info.UserID), AccountType: "doubao", ClientCookie: value.state.jar.encode(), UserID: value.info.UserID, DoubaoDeviceID: value.state.deviceID, DoubaoWebID: value.state.webID, DoubaoTeaUUID: value.state.teaUUID, Enabled: true, Weight: 1, DoubaoVerifiedAt: time.Now(), VerifiedAt: time.Now()}, nil
+	return &store.Account{Name: util.FirstNonEmpty(value.info.Name, value.info.UserID), AccountType: "doubao", ClientCookie: value.state.jar.encode(), UserID: value.info.UserID, DoubaoDeviceID: value.state.deviceID, DoubaoWebID: value.state.webID, DoubaoTeaUUID: value.state.teaUUID, Enabled: true, Weight: 1, DoubaoVerifiedAt: time.Now(), VerifiedAt: time.Now()}, nil
 }

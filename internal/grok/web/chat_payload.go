@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
+	"orchids-api/internal/util"
 	"strings"
 )
 
@@ -53,7 +54,7 @@ func buildVideoCreatePayload(spec ModelSpec, text string, attachmentInputs []Att
 	}
 	prompt := strings.TrimSpace(text)
 	payload := map[string]any{
-		"modelName":            firstNonEmpty(strings.TrimSpace(spec.UpstreamModel), "imagine-video-gen"),
+		"modelName":            util.FirstNonEmpty(strings.TrimSpace(spec.UpstreamModel), "imagine-video-gen"),
 		"message":              prompt + " --mode=custom",
 		"enableImageStreaming": true,
 		"enableSideBySide":     true,
@@ -97,5 +98,5 @@ func (h *Handler) uploadChatAttachments(ctx context.Context, token string, input
 		}
 		out = append(out, id)
 	}
-	return uniqueStrings(out), nil
+	return util.UniqueStrings(out), nil
 }

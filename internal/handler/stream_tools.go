@@ -16,6 +16,17 @@ func (h *streamHandler) setDisallowToolCalls(disallow bool) {
 	h.mu.Unlock()
 }
 
+func (h *streamHandler) setAllowedTools(tools []any) {
+	h.mu.Lock()
+	clear(h.allowedToolNames)
+	for _, tool := range tools {
+		if key := util.ToolDefinitionName(tool); key != "" {
+			h.allowedToolNames[key] = struct{}{}
+		}
+	}
+	h.mu.Unlock()
+}
+
 func (h *streamHandler) setAllowedToolNames(names []string) {
 	h.mu.Lock()
 	clear(h.allowedToolNames)

@@ -3,43 +3,49 @@ package adapter
 import (
 	"encoding/json"
 	"math"
+	"strconv"
 )
 
 // UsageCounter accepts only observed, nonnegative integer counters. Floating
 // point values outside the exact JSON integer range cannot recover their source.
 func UsageCounter(value any) (int, bool) {
-	var count int64
-	switch value := value.(type) {
+	maxInt := uint64(^uint(0) >> 1)
+	switch n := value.(type) {
 	case int:
-		return value, value >= 0
+		return n, n >= 0
 	case int64:
-		count = value
+		return int(n), n >= 0 && uint64(n) <= maxInt
+	case uint64:
+		return int(n), n <= maxInt
+	case uint:
+		return int(n), uint64(n) <= maxInt
 	case json.Number:
-		var err error
-		count, err = value.Int64()
-		if err != nil {
+		parsed, err := n.Int64()
+		if err != nil || parsed < 0 || uint64(parsed) > maxInt {
 			return 0, false
 		}
+		return int(parsed), true
 	case float64:
-		if value < 0 || value > 1<<53-1 || math.IsNaN(value) || math.Trunc(value) != value {
+		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || math.Trunc(n) != n || n > 1<<53-1 || n >= math.Ldexp(1, strconv.IntSize-1) {
 			return 0, false
 		}
-		count = int64(value)
+		return int(n), true
 	default:
 		return 0, false
 	}
-	if count < 0 || int64(int(count)) != count {
-		return 0, false
-	}
-	return int(count), true
 }
 
-// AddUsageCounters derives a counter only if its sum is representable.
-func AddUsageCounters(left, right int) (int, bool) {
-	if left < 0 || right < 0 || left > int(^uint(0)>>1)-right {
-		return 0, false
+// AddUsageCounters sums nonnegative counters only if their sum is representable.
+func AddUsageCounters(values ...int) (int, bool) {
+	total := 0
+	maxInt := int(^uint(0) >> 1)
+	for _, value := range values {
+		if value < 0 || value > maxInt-total {
+			return 0, false
+		}
+		total += value
 	}
-	return left + right, true
+	return total, true
 }
 
 // ProjectChatUsage converts native Messages usage into inclusive Chat counters.

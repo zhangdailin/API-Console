@@ -88,7 +88,7 @@ func TestAccountSelectionOwnsItsMutableAccount(t *testing.T) {
 	lb.cachedByChannel = indexAccountsByChannel(lb.cachedAccounts)
 	lb.cacheExpires = time.Now().Add(time.Hour)
 
-	selected, err := lb.GetNextAccountExcludingByChannelWithTracker(t.Context(), nil, "workbuddy", nil)
+	selected, err := lb.GetNextAccountExcludingByChannelWithTrackerFilter(t.Context(), nil, "workbuddy", nil, nil)
 	testutil.NoError(t, err)
 	selected.ModelCooldowns["model"] = initialHold.Add(time.Hour)
 	lb.MarkAccountStatus(t.Context(), selected, "429")

@@ -10,6 +10,7 @@ import (
 
 	"orchids-api/internal/provider"
 	"orchids-api/internal/store"
+	"orchids-api/internal/util"
 )
 
 var errInvalidBrowserCookie = errors.New("invalid Doubao browser Cookie")
@@ -30,7 +31,7 @@ func importBrowserCookie(ctx context.Context, env provider.Env, raw string) (*st
 		return nil, err
 	}
 	info.apply(acc, time.Now())
-	acc.Name = first(info.Name, info.UserID)
+	acc.Name = util.FirstNonEmpty(info.Name, info.UserID)
 	acc.ClientCookie = jar.encode()
 	return acc, nil
 }

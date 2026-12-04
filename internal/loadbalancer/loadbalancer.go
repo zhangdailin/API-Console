@@ -116,10 +116,6 @@ var (
 	ErrAccountNotEligible = errors.New("account not eligible for this request")
 )
 
-func (lb *LoadBalancer) GetNextAccountExcludingByChannelWithTracker(ctx context.Context, excludeIDs []int64, channel string, tracker ConnTracker) (*store.Account, error) {
-	return lb.GetNextAccountExcludingByChannelWithTrackerFilter(ctx, excludeIDs, channel, tracker, nil)
-}
-
 func (lb *LoadBalancer) GetNextAccountExcludingByChannelWithTrackerFilter(ctx context.Context, excludeIDs []int64, channel string, tracker ConnTracker, filter AccountFilter) (*store.Account, error) {
 	return lb.getNextAccountWithFilter(ctx, excludeIDs, channel, tracker, filter, nil)
 }

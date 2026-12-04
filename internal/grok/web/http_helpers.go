@@ -36,7 +36,7 @@ func writeGrokUpstreamError(w http.ResponseWriter, err error) {
 		httpserver.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	grokbase.WritePublicUpstreamError(w, err, upstreamRetryAfterSeconds(err), func(err error, status int, category string) {
+	grokbase.WritePublicUpstreamError(w, err, grokbase.UpstreamRetryAfterSeconds(err), func(err error, status int, category string) {
 		slog.Warn("Reporting an upstream failure to the client", "error", err, "status", status, "category", category)
 	})
 }
@@ -44,17 +44,6 @@ func writeGrokUpstreamError(w http.ResponseWriter, err error) {
 func isUpstreamFailure(err error) bool {
 	_, typed := errors.AsType[*grokUpstreamError](err)
 	return typed || grokbase.IsUpstreamTransportFailure(err)
-}
-
-// upstreamRetryAfterSeconds reads the backoff an upstream asked for. The typed
-// upstream error keeps a sanitized header copy, and the rate-limit classifiers
-// already understand both the header and the body forms.
-func upstreamRetryAfterSeconds(err error) int {
-	var typed *grokUpstreamError
-	if !errors.As(err, &typed) {
-		return 0
-	}
-	return grokbase.RetryAfterSeconds(typed.header)
 }
 
 // maxGrokJSONBodyBytes bounds the request body of every JSON Grok endpoint: an

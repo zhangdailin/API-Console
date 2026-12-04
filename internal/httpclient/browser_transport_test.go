@@ -15,18 +15,16 @@ import (
 	"strconv"
 	"testing"
 	"time"
-
-	utls "github.com/refraction-networking/utls"
 )
 
 func TestBrowserHTTPClientCustomHeaderDeadlineIsIsolated(t *testing.T) {
-	defaultClient := GetSharedBrowserHTTPClientWithHeaderTimeout("header-isolation-test", 10*time.Minute, responseHeaderTimeoutForClient(10*time.Minute), nil)
-	longClient := GetSharedBrowserHTTPClientWithHeaderTimeout("header-isolation-test", 10*time.Minute, 0, nil)
+	defaultClient := GetSharedBrowserHTTPClientWithLimits("header-isolation-test", 10*time.Minute, responseHeaderTimeoutForClient(10*time.Minute), nil, nil)
+	longClient := GetSharedBrowserHTTPClientWithLimits("header-isolation-test", 10*time.Minute, 0, nil, nil)
 	testutil.NotEqual(t, defaultClient, longClient)
 	testutil.Equal(t, defaultClient.Transport.(*browserLikeRoundTripper).http1.ResponseHeaderTimeout, 2*time.Minute)
 	testutil.Equal(t, longClient.Transport.(*browserLikeRoundTripper).http1.ResponseHeaderTimeout, 0)
 	testutil.Equal(t, longClient.Timeout, 10*time.Minute)
-	testutil.Equal(t, GetSharedBrowserHTTPClientWithHeaderTimeout("header-isolation-test", 10*time.Minute, 0, nil), longClient)
+	testutil.Equal(t, GetSharedBrowserHTTPClientWithLimits("header-isolation-test", 10*time.Minute, 0, nil, nil), longClient)
 }
 
 func TestDialHTTPSProxyAwareSupportsSOCKS5(t *testing.T) {
@@ -234,21 +232,4 @@ func handleSOCKS5ProxyConn(conn net.Conn) {
 		done <- struct{}{}
 	}()
 	<-done
-}
-
-func TestUtlsProfileFollowsUserAgentChromeVersion(t *testing.T) {
-	cases := map[string]string{
-		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36":       "133",
-		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36": "131",
-		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36":                 "120",
-		// Older than any shipped profile: the oldest profile, never the newest.
-		"Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36": "120",
-	}
-	for ua, want := range cases {
-		profile := utlsProfileForUserAgent(ua)
-		testutil.Equal(t, profile.Version, want)
-	}
-	// A UA without a Chrome version keeps the library default.
-	testutil.Equal(t, utlsProfileForUserAgent("curl/8.0"), utls.HelloChrome_Auto)
-	testutil.Equal(t, chromeMajorFromUserAgent("curl/8.0"), 0)
 }

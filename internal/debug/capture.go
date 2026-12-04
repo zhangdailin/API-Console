@@ -68,11 +68,11 @@ func FromContext(ctx context.Context) *Capture {
 	c, _ := ctx.Value(captureKey{}).(*Capture)
 	return c
 }
-func NewForContext(ctx context.Context, enabled, sse bool) *Logger {
+func NewForContext(ctx context.Context, enabled bool) *Logger {
 	if c := FromContext(ctx); c != nil {
-		return &Logger{enabled: true, sseEnabled: true, capture: c, startTime: time.Now()}
+		return &Logger{enabled: true, capture: c, startTime: time.Now()}
 	}
-	return New(enabled, sse)
+	return New(enabled)
 }
 func (c *Capture) Append(name, text string) {
 	if c == nil {

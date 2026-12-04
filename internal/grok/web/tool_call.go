@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"orchids-api/internal/chatwire"
+	"orchids-api/internal/responses"
 	"orchids-api/internal/util"
 	"regexp"
 	"strings"
@@ -296,7 +297,7 @@ func formatToolHistory(messages []ChatMessage) []ChatMessage {
 // than becoming a printed Go map (or disappearing from assistant history).
 func toolHistoryContentWithImages(text string, original any) any {
 	parts := []any{map[string]any{"type": "text", "text": text}}
-	for _, part := range interfaceMaps(original) {
+	for _, part := range responses.InterfaceMaps(original) {
 		if chatwire.ParseLooseStringAny(part["type"]) == "image_url" {
 			parts = append(parts, part)
 		}

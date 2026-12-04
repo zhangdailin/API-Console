@@ -44,7 +44,7 @@ func TestUpstreamCaptureRetainsInterleavedAttempts(t *testing.T) {
 // can always be read back per attempt.
 func TestLoggerRetryRequestsAreNotOverwritten(t *testing.T) {
 	ctx, c := WithCapture(context.Background(), "logger")
-	l := NewForContext(ctx, false, false)
+	l := NewForContext(ctx, false)
 	for i := 1; i <= 2; i++ {
 		l.LogUpstreamRequest(fmt.Sprintf("https://attempt-%d.invalid", i), nil, map[string]int{"attempt": i})
 	}

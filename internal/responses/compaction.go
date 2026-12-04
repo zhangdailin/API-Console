@@ -35,6 +35,7 @@ import (
 
 	"encoding/json"
 
+	"orchids-api/internal/adapter"
 	"orchids-api/internal/chatwire"
 	"orchids-api/internal/secureblob"
 )
@@ -500,12 +501,27 @@ func gatewayCompactionEventErrorIsTransient(code, message string) bool {
 		status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests {
 		return false
 	}
-	for _, marker := range []string{"prompt is too long", "maximum prompt length", "maximum context length", "context_length_exceeded", "too long for this model"} {
-		if strings.Contains(lowerMessage, marker) {
-			return false
-		}
+	if hasPromptTooLongMarker(lowerMessage) {
+		return false
 	}
 	return true
+}
+
+var promptTooLongMarkers = [...]string{
+	"prompt is too long",
+	"maximum prompt length",
+	"maximum context length",
+	"context_length_exceeded",
+	"too long for this model",
+}
+
+func hasPromptTooLongMarker(lower string) bool {
+	for _, marker := range promptTooLongMarkers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func CompactionErrorIsTransient(err error) bool {
@@ -565,36 +581,16 @@ func normalizeGatewayCompactionUsage(response map[string]any) {
 	output := NonNegativeJSONInteger(usage["output_tokens"])
 	usage["input_tokens"] = input
 	usage["output_tokens"] = output
-	if total, valid := nonNegativeJSONIntegerOK(usage["total_tokens"]); !valid || total < input+output {
+	if total, valid := adapter.UsageCounter(usage["total_tokens"]); !valid || int64(total) < input+output {
 		usage["total_tokens"] = input + output
 	}
 }
 
 func NonNegativeJSONInteger(value any) int64 {
-	number, _ := nonNegativeJSONIntegerOK(value)
-	return number
-}
-
-func nonNegativeJSONIntegerOK(value any) (int64, bool) {
-	switch typed := value.(type) {
-	case float64:
-		if typed < 0 || typed != float64(int64(typed)) {
-			return 0, false
-		}
-		return int64(typed), true
-	case int64:
-		return max(int64(0), typed), typed >= 0
-	case int:
-		return int64(max(0, typed)), typed >= 0
-	case json.Number:
-		parsed, err := typed.Int64()
-		if err != nil || parsed < 0 {
-			return 0, false
-		}
-		return parsed, true
-	default:
-		return 0, false
+	if count, ok := adapter.UsageCounter(value); ok {
+		return int64(count)
 	}
+	return 0
 }
 
 // BuildCompactionResponse turns the summary turn into the answer the
@@ -676,11 +672,8 @@ func WriteCompactionStream(w io.Writer, response map[string]any) error {
 // against another account. A 4xx other than 408/429 describes the request, so
 // repeating it only burns another summary generation.
 func CompactionHTTPErrorIsTransient(status int, body string) bool {
-	lower := strings.ToLower(body)
-	for _, marker := range []string{"prompt is too long", "maximum prompt length", "maximum context length", "context_length_exceeded", "too long for this model"} {
-		if strings.Contains(lower, marker) {
-			return false
-		}
+	if hasPromptTooLongMarker(strings.ToLower(body)) {
+		return false
 	}
 	return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500
 }

@@ -12,7 +12,7 @@ globalThis.ClineLogin = (() => {
     upstream_rejected: 'WorkOS 拒绝了本次登录会话，请稍后重试。',
   };
 
-  const driver = globalThis.DeviceAuthLogin.create({
+  return globalThis.DeviceAuthLogin.create({
     storageKey: 'cline_login_v1',
     basePath: '/api/cline/login',
     popupName: 'cline-login',
@@ -24,7 +24,7 @@ globalThis.ClineLogin = (() => {
     errorMessages: ERROR_MESSAGES,
     statusPrefix: '正在申请 Cline 登录会话…',
     openingStatus: '请在 WorkOS 官方页面完成登录与授权，本窗口会自动接管。',
-    authorizedStatus: '正在确认 Cline 授权结果…', popupBlockedMessage: 'Cline 登录弹窗被拦截，请允许本站弹窗后重试。', timeoutMessage: 'Cline 授权已超时，请重新发起登录。' });
-
-  return { start: driver.start, stop: driver.stop };
+    authorizedStatus: '正在确认 Cline 授权结果…',
+    timeoutMessage: 'Cline 授权已超时，请重新发起登录。',
+  });
 })();

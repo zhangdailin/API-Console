@@ -85,7 +85,7 @@ func collectVideoResult(body io.Reader, logger *debug.Logger, onProgress func(in
 			result.VideoPostID = postID
 		}
 		if assetID == "" {
-			assetID = firstNonEmpty(extractAssetIDs(resp)...)
+			assetID = util.FirstNonEmpty(extractAssetIDs(resp)...)
 		}
 		progress, videoURL, ok := extractVideoProgress(resp)
 		if !ok {
@@ -106,7 +106,7 @@ func collectVideoResult(body io.Reader, logger *debug.Logger, onProgress func(in
 		result.URL = assetURLFromAssetID(assetID)
 	}
 	if strings.TrimSpace(result.VideoPostID) == "" {
-		result.VideoPostID = firstNonEmpty(assetID, result.URL)
+		result.VideoPostID = util.FirstNonEmpty(assetID, result.URL)
 	}
 	if strings.TrimSpace(result.URL) == "" {
 		return videoGenerationResult{}, fmt.Errorf("video generation returned no final video URL")

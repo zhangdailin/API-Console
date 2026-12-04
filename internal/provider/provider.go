@@ -55,6 +55,11 @@ type Probe struct {
 	Run      func(ctx context.Context, cfg *config.Config) error
 }
 
+// NewProbe constructs a startup reachability probe descriptor.
+func NewProbe(subject, endpoint string, run func(ctx context.Context, cfg *config.Config) error) *Probe {
+	return &Probe{Subject: subject, Endpoint: endpoint, Run: run}
+}
+
 // Spec describes one channel. A nil field means the channel does not offer
 // that facet, and every consumer must treat it as "nothing to do".
 type Spec struct {

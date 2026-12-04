@@ -170,11 +170,11 @@ func getExpiringRedisJSON[T any](ctx context.Context, s *Store, key string, expi
 	return &result, nil
 }
 
-func (s *Store) DeleteStoredResponse(ctx context.Context, responseID, ownerHash string) error {
+func (s *Store) deleteRequiredKey(ctx context.Context, key string) error {
 	if s == nil || s.client == nil {
 		return fmt.Errorf("redis store not configured")
 	}
-	deleted, err := s.client.Del(ctx, s.storedResponseKey(responseID, ownerHash)).Result()
+	deleted, err := s.client.Del(ctx, key).Result()
 	if err != nil {
 		return err
 	}
@@ -182,6 +182,13 @@ func (s *Store) DeleteStoredResponse(ctx context.Context, responseID, ownerHash 
 		return ErrNoRows
 	}
 	return nil
+}
+
+func (s *Store) DeleteStoredResponse(ctx context.Context, responseID, ownerHash string) error {
+	if s == nil || s.client == nil {
+		return fmt.Errorf("redis store not configured")
+	}
+	return s.deleteRequiredKey(ctx, s.storedResponseKey(responseID, ownerHash))
 }
 
 func (s *Store) reasoningReplayKey(model, sessionKey string) string {

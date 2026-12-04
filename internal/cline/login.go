@@ -30,7 +30,6 @@ func loginPort() *provider.Login {
 		ErrRejected:       ErrAuthRejected,
 		Start: func(ctx context.Context, cfg *config.Config) (provider.LoginChallenge, error) {
 			client := NewFromAccount(nil, cfg)
-			defer client.Close()
 			transaction, err := client.StartLogin(ctx)
 			if err != nil {
 				return provider.LoginChallenge{}, err
@@ -46,7 +45,6 @@ func loginPort() *provider.Login {
 		},
 		Exchange: func(ctx context.Context, cfg *config.Config, challenge provider.LoginChallenge) (provider.LoginGrant, error) {
 			client := NewFromAccount(nil, cfg)
-			defer client.Close()
 			return client.PollLogin(ctx, &LoginTransaction{DeviceCode: challenge.DeviceCode, ExpiresAt: challenge.ExpiresAt})
 		},
 		Build: func(ctx context.Context, cfg *config.Config, loginID string, _ provider.LoginChallenge, grant provider.LoginGrant) (*store.Account, error) {
@@ -85,7 +83,6 @@ func BuildLoginAccount(ctx context.Context, cfg *config.Config, loginID string, 
 	}
 
 	client := NewFromAccount(acc, cfg)
-	defer client.Close()
 
 	_ = observeAccount(ctx, client, acc, "login_id", loginID,
 		"Cline upstream catalog read failed at login; leaving the snapshot empty",

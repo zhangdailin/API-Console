@@ -16,7 +16,7 @@ func TestOutputSSEJSONOnlyEncodesWhenRecording(t *testing.T) {
 	calls := 0
 	payload := countedSSEPayload{calls: &calls}
 	var absent *Logger
-	for _, logger := range []*Logger{absent, New(false, true), {enabled: true, sseEnabled: false}} {
+	for _, logger := range []*Logger{absent, New(false), {enabled: false}} {
 		logger.LogOutputSSEJSON("response", payload)
 		logger.LogOutputSSEBytes("", []byte("[DONE]"))
 	}
@@ -25,7 +25,7 @@ func TestOutputSSEJSONOnlyEncodesWhenRecording(t *testing.T) {
 	}
 
 	ctx, capture := WithCapture(t.Context(), "fixture")
-	logger := NewForContext(ctx, false, false)
+	logger := NewForContext(ctx, false)
 	logger.LogOutputSSEJSON("response", payload)
 	logger.LogOutputSSEBytes("", []byte("[DONE]"))
 	if calls != 1 {
