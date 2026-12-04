@@ -62,6 +62,12 @@ func (s *Store) rolloverApiKeyBilling(ctx context.Context, key *ApiKey, now time
 
 // AuthorizeApiKey authenticates a raw client key and atomically applies its
 // optional per-minute request limit. Raw keys are never persisted by this path.
+// HashApiKey returns the lowercase SHA-256 hex digest of an API key secret.
+func HashApiKey(raw string) string {
+	digest := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(digest[:])
+}
+
 func (s *Store) AuthorizeApiKey(ctx context.Context, raw string) (*ApiKey, error) {
 	if s == nil || s.client == nil {
 		return nil, fmt.Errorf("api key store not configured")
@@ -70,8 +76,7 @@ func (s *Store) AuthorizeApiKey(ctx context.Context, raw string) (*ApiKey, error
 	if raw == "" {
 		return nil, ErrNoRows
 	}
-	digest := sha256.Sum256([]byte(raw))
-	key, err := s.getApiKeyByHash(ctx, hex.EncodeToString(digest[:]))
+	key, err := s.getApiKeyByHash(ctx, HashApiKey(raw))
 	if err != nil {
 		return nil, err
 	}

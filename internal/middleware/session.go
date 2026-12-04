@@ -2,8 +2,6 @@ package middleware
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"strings"
 	"sync"
@@ -13,6 +11,7 @@ import (
 
 	"orchids-api/internal/auth"
 	"orchids-api/internal/loadbalancer"
+	"orchids-api/internal/store"
 	"orchids-api/internal/util"
 )
 
@@ -173,8 +172,7 @@ func APIKeyAuth(validate APIKeyValidator, next http.HandlerFunc) http.HandlerFun
 		}
 		owner := principal.ResourceOwner
 		if owner == "" {
-			digest := sha256.Sum256([]byte(token))
-			owner = hex.EncodeToString(digest[:])
+			owner = store.HashApiKey(token)
 		}
 		ctx := WithAPIKeyFingerprint(r.Context(), owner)
 		ctx = context.WithValue(ctx, apiKeyPrincipalContextKey{}, principal)
@@ -242,7 +240,7 @@ func SessionAuthDynamic(credentials func() (adminPass, adminToken string), next 
 	return func(w http.ResponseWriter, r *http.Request) {
 		adminPass, adminToken := credentials()
 
-		cookie, err := r.Cookie("session_token")
+		cookie, err := r.Cookie(auth.SessionCookieName)
 		if err == nil && auth.ValidateSessionToken(cookie.Value) {
 			if !CheckAdminCookieWrite(w, r) {
 				return
@@ -254,17 +252,11 @@ func SessionAuthDynamic(credentials func() (adminPass, adminToken string), next 
 			return
 		}
 
-		authHeader := r.Header.Get("Authorization")
-		adminHeader := r.Header.Get("X-Admin-Token")
-		matchesHeader := func(secret string) bool {
-			return strings.TrimSpace(secret) != "" && (util.SecureCompare(authHeader, "Bearer "+secret) ||
-				util.SecureCompare(authHeader, secret) || util.SecureCompare(adminHeader, secret))
-		}
-		if matchesHeader(adminToken) {
+		if AdminTokenMatches(r, adminToken) {
 			audited(w, r)
 			return
 		}
-		if authHeader == "" && adminHeader == "" {
+		if r.Header.Get("Authorization") == "" && r.Header.Get("X-Admin-Token") == "" {
 			writeAdminSessionRequired(w)
 			return
 		}
@@ -275,7 +267,7 @@ func SessionAuthDynamic(credentials func() (adminPass, adminToken string), next 
 				return false, credentialErr
 			}
 			_, pass, ok := r.BasicAuth()
-			return matchesHeader(adminPass) || (ok && strings.TrimSpace(adminPass) != "" && util.SecureCompare(pass, adminPass)), nil
+			return AdminTokenMatches(r, adminPass) || (ok && strings.TrimSpace(adminPass) != "" && util.SecureCompare(pass, adminPass)), nil
 		})
 		if credentialErr != nil {
 			http.Error(w, "Admin authentication unavailable", http.StatusServiceUnavailable)
@@ -294,6 +286,31 @@ func SessionAuthDynamic(credentials func() (adminPass, adminToken string), next 
 
 		writeAdminSessionRequired(w)
 	}
+}
+
+// AdminTokenMatches checks Authorization and X-Admin-Token against a configured
+// secret in constant time, rejecting blank secrets.
+func AdminTokenMatches(r *http.Request, secret string) bool {
+	if r == nil || strings.TrimSpace(secret) == "" {
+		return false
+	}
+	authHeader := r.Header.Get("Authorization")
+	adminHeader := r.Header.Get("X-Admin-Token")
+	return util.SecureCompare(authHeader, "Bearer "+secret) ||
+		util.SecureCompare(authHeader, secret) ||
+		util.SecureCompare(adminHeader, secret)
+}
+
+// IsAdminSessionOrTokenAuthenticated reports whether r carries a valid admin
+// session cookie or matches the static admin token.
+func IsAdminSessionOrTokenAuthenticated(r *http.Request, adminToken string) bool {
+	if r == nil {
+		return false
+	}
+	if cookie, err := r.Cookie(auth.SessionCookieName); err == nil && auth.ValidateSessionToken(cookie.Value) {
+		return true
+	}
+	return AdminTokenMatches(r, adminToken)
 }
 
 // Mark only authentication failures from the admin boundary. The handler may

@@ -2,10 +2,10 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
+
+	"orchids-api/internal/auth"
 )
 
 var ErrConfigConflict = errors.New("configuration changed concurrently")
@@ -16,10 +16,9 @@ func (s *Store) CompareAndSaveConfig(ctx context.Context, previous, value, sessi
 	if s == nil || s.client == nil {
 		return fmt.Errorf("atomic configuration save unavailable")
 	}
-	keys := []string{s.settingsKey("config"), s.prefix + "admin:session_generation"}
+	keys := []string{auth.AdminConfigSettingKey(s.prefix), auth.AdminSessionGenerationKey(s.prefix)}
 	if session != "" {
-		sum := sha256.Sum256([]byte(session))
-		keys = append(keys, s.prefix+"admin:sessions:"+hex.EncodeToString(sum[:]))
+		keys = append(keys, auth.AdminSessionKey(s.prefix, session))
 	}
 	result, err := saveConfigWithSessionRevocationScript.Run(ctx, s.client, keys, value, previous).Int()
 	if err == nil && result != 1 {

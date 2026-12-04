@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -18,22 +17,11 @@ func (s *Store) CreateAccountUnlessDuplicate(ctx context.Context, acc *Account, 
 	if acc == nil || matches == nil {
 		return nil, fmt.Errorf("account and identity matcher are required")
 	}
-	id, err := s.client.Incr(ctx, s.accountsNextIDKey()).Result()
+	candidate, data, err := s.prepareNewAccount(ctx, acc)
 	if err != nil {
 		return nil, err
 	}
-	candidate := *acc
-	candidate.ID = id
-	if candidate.CreatedAt.IsZero() {
-		candidate.CreatedAt = time.Now()
-	}
-	if candidate.UpdatedAt.IsZero() {
-		candidate.UpdatedAt = time.Now()
-	}
-	data, err := s.marshalAccount(&candidate)
-	if err != nil {
-		return nil, err
-	}
+	id := candidate.ID
 	var duplicate *Account
 	for range 32 {
 		duplicate = nil

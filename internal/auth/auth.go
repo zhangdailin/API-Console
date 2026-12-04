@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	SessionCookieName  = "session_token"
 	sessionTokenLength = 32
 	sessionTTL         = 7 * 24 * time.Hour
 )

@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -44,8 +42,7 @@ func (s *Store) GetApiKeySecret(ctx context.Context, id int64) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("API key decryption failed")
 	}
-	digest := sha256.Sum256([]byte(secret))
-	if hex.EncodeToString(digest[:]) != row.KeyHash {
+	if HashApiKey(secret) != row.KeyHash {
 		return "", fmt.Errorf("API key secret integrity check failed")
 	}
 	return secret, nil
@@ -101,7 +98,6 @@ func (s *Store) RotateApiKey(ctx context.Context, id int64, secret string) (*Api
 	if err != nil {
 		return nil, err
 	}
-	digest := sha256.Sum256([]byte(secret))
 	var committed apiKeyRecord
 	err = s.mutateApiKey(ctx, id, func(row *apiKeyRecord) error {
 		// Preserve the existing resource namespace through the first and later
@@ -109,7 +105,7 @@ func (s *Store) RotateApiKey(ctx context.Context, id int64, secret string) (*Api
 		if row.ResourceOwner == "" {
 			row.ResourceOwner = row.KeyHash
 		}
-		row.KeyHash = hex.EncodeToString(digest[:])
+		row.KeyHash = HashApiKey(secret)
 		row.EncryptedSecret = sealed
 		row.KeyPrefix = "sk-"
 		row.KeySuffix = secret[len(secret)-4:]

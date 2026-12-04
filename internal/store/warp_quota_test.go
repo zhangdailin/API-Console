@@ -265,3 +265,18 @@ func TestWarpQuotaRequiresConfiguredStore(t *testing.T) {
 	redisStore, _ := newWarpTestStore(t)
 	testutil.Error(t, redisStore.UpdateWarpQuota(t.Context(), 1, "", WarpQuotaSnapshot{Status: "unknown"}))
 }
+
+func TestCreateAccountUnlessDuplicateValidatesWarpQuota(t *testing.T) {
+	s, _ := newWarpTestStore(t)
+	invalid := &Account{
+		AccountType:      "warp",
+		WarpRefreshToken: "quota-refresh",
+		WarpQuota:        WarpQuotaSnapshot{Status: "bogus"},
+	}
+	dup, err := s.CreateAccountUnlessDuplicate(t.Context(), invalid, func(*Account) bool { return false })
+	testutil.Error(t, err)
+	testutil.True(t, dup == nil, "unexpected duplicate account")
+	accounts, listErr := s.ListAccounts(t.Context())
+	testutil.NoError(t, listErr)
+	testutil.Equal(t, len(accounts), 0)
+}

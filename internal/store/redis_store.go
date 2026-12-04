@@ -165,42 +165,52 @@ func (s *Store) Close() error {
 	return s.client.Close()
 }
 
+func (s *Store) prepareNewAccount(ctx context.Context, acc *Account) (Account, []byte, error) {
+	if err := acc.WarpQuota.Validate(); err != nil {
+		return Account{}, nil, err
+	}
+	id, err := s.client.Incr(ctx, s.accountsNextIDKey()).Result()
+	if err != nil {
+		return Account{}, nil, err
+	}
+	now := time.Now()
+	candidate := *acc
+	candidate.ID = id
+	if candidate.CreatedAt.IsZero() {
+		candidate.CreatedAt = now
+	}
+	if candidate.UpdatedAt.IsZero() {
+		candidate.UpdatedAt = now
+	}
+	data, err := s.marshalAccount(&candidate)
+	if err != nil {
+		return Account{}, nil, err
+	}
+	return candidate, data, nil
+}
+
 func (s *Store) CreateAccount(ctx context.Context, acc *Account) error {
 	if s == nil || s.client == nil {
 		return fmt.Errorf("redis store not configured")
 	}
-	if err := acc.WarpQuota.Validate(); err != nil {
-		return err
+	if acc == nil {
+		return fmt.Errorf("account is required")
 	}
-
-	id, err := s.client.Incr(ctx, s.accountsNextIDKey()).Result()
-	if err != nil {
-		return err
-	}
-
-	now := time.Now()
-	acc.ID = id
-	if acc.CreatedAt.IsZero() {
-		acc.CreatedAt = now
-	}
-	if acc.UpdatedAt.IsZero() {
-		acc.UpdatedAt = now
-	}
-
-	data, err := s.marshalAccount(acc)
+	candidate, data, err := s.prepareNewAccount(ctx, acc)
 	if err != nil {
 		return err
 	}
 
 	pipe := s.client.Pipeline()
-	pipe.Set(ctx, s.accountsKey(id), data, 0)
-	pipeAccountMembership(ctx, pipe, s, acc.ID, acc.Enabled)
+	pipe.Set(ctx, s.accountsKey(candidate.ID), data, 0)
+	pipeAccountMembership(ctx, pipe, s, candidate.ID, candidate.Enabled)
 	if _, err = pipe.Exec(ctx); err != nil {
 		return err
 	}
+	*acc = candidate
 	// Only a write that reached Redis is announced: a subscriber must never react
 	// to a change that did not happen.
-	s.publishChange(ctx, nil, id)
+	s.publishChange(ctx, nil, candidate.ID)
 	return nil
 }
 
@@ -661,21 +671,6 @@ func (s *Store) GetSetting(ctx context.Context, key string) (string, error) {
 		return "", err
 	}
 	return value, nil
-}
-
-func (s *Store) SetSetting(ctx context.Context, key, value string) error {
-	if s == nil || s.client == nil {
-		return fmt.Errorf("redis store not configured")
-	}
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return nil
-	}
-	if key == "config" {
-		return saveConfigWithSessionRevocationScript.Run(ctx, s.client,
-			[]string{s.settingsKey(key), s.prefix + "admin:session_generation"}, value).Err()
-	}
-	return s.client.Set(ctx, s.settingsKey(key), value, 0).Err()
 }
 
 func (s *Store) accountsKey(id int64) string {

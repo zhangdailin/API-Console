@@ -22,10 +22,29 @@ type redisSessionBackend struct {
 	prefix string
 }
 
+// AdminSessionKey returns the Redis key storing the generation of a hashed
+// admin session cookie.
+func AdminSessionKey(prefix, token string) string {
+	digest := sha256.Sum256([]byte(token))
+	return prefix + "admin:sessions:" + hex.EncodeToString(digest[:])
+}
+
+// AdminSessionGenerationKey returns the Redis key tracking the active admin
+// session generation.
+func AdminSessionGenerationKey(prefix string) string {
+	return prefix + "admin:session_generation"
+}
+
+// AdminConfigSettingKey returns the Redis key storing the runtime admin
+// configuration JSON.
+func AdminConfigSettingKey(prefix string) string {
+	return prefix + "settings:config"
+}
+
 func (b *redisSessionBackend) AdminCredentials(ctx context.Context, user, password string) (string, string, error) {
-	raw, err := b.client.Get(ctx, b.prefix+"settings:config").Result()
+	raw, err := b.client.Get(ctx, AdminConfigSettingKey(b.prefix)).Result()
 	if err == redis.Nil {
-		generation, checkErr := b.client.Exists(ctx, b.prefix+"admin:session_generation").Result()
+		generation, checkErr := b.client.Exists(ctx, AdminSessionGenerationKey(b.prefix)).Result()
 		if checkErr != nil || generation != 0 {
 			return "", "", fmt.Errorf("persisted admin credentials unavailable")
 		}
@@ -59,8 +78,7 @@ func NewRedisSessionBackend(client *redis.Client, prefix string) SessionBackend 
 }
 
 func (b *redisSessionBackend) key(token string) string {
-	digest := sha256.Sum256([]byte(token))
-	return b.prefix + "admin:sessions:" + hex.EncodeToString(digest[:])
+	return AdminSessionKey(b.prefix, token)
 }
 
 func (b *redisSessionBackend) SaveSession(ctx context.Context, token string, expiry time.Time) error {
@@ -74,7 +92,7 @@ func (b *redisSessionBackend) SaveSession(ctx context.Context, token string, exp
 		// accepted, leaving a session that is valid here and nowhere else.
 		return fmt.Errorf("refusing to persist an already expired session")
 	}
-	return saveSessionScript.Run(ctx, b.client, []string{b.key(token), b.prefix + "admin:session_generation", b.prefix + "settings:config"}, ttl.Milliseconds(), "").Err()
+	return saveSessionScript.Run(ctx, b.client, []string{b.key(token), AdminSessionGenerationKey(b.prefix), AdminConfigSettingKey(b.prefix)}, ttl.Milliseconds(), "").Err()
 }
 
 var saveSessionScript = redis.NewScript(`
@@ -93,7 +111,7 @@ func (b *redisSessionBackend) SaveSessionForPassword(ctx context.Context, token 
 	if ttl <= 0 {
 		return fmt.Errorf("refusing to persist an already expired session")
 	}
-	return saveSessionScript.Run(ctx, b.client, []string{b.key(token), b.prefix + "admin:session_generation", b.prefix + "settings:config"}, ttl.Milliseconds(), password).Err()
+	return saveSessionScript.Run(ctx, b.client, []string{b.key(token), AdminSessionGenerationKey(b.prefix), AdminConfigSettingKey(b.prefix)}, ttl.Milliseconds(), password).Err()
 }
 
 var validateSessionScript = redis.NewScript(`
@@ -107,7 +125,7 @@ func (b *redisSessionBackend) HasSession(ctx context.Context, token string) (boo
 	if b == nil || b.client == nil {
 		return false, nil
 	}
-	valid, err := validateSessionScript.Run(ctx, b.client, []string{b.key(token), b.prefix + "admin:session_generation"}).Int()
+	valid, err := validateSessionScript.Run(ctx, b.client, []string{b.key(token), AdminSessionGenerationKey(b.prefix)}).Int()
 	return valid == 1, err
 }
 

@@ -206,7 +206,7 @@ func TestHandleConfigSaveRejectsRemovedSettingsWithoutChangingState(t *testing.T
 			api, s, _ := setupConfigAPI(t)
 			before := api.ConfigSnapshot()
 			ctx := context.Background()
-			testutil.NoError(t, s.SetSetting(ctx, "config", "unchanged"))
+			testutil.NoError(t, s.CompareAndSaveConfig(ctx, "", "unchanged", ""))
 			req := httptest.NewRequest(http.MethodPost, "/api/config/save", strings.NewReader(`{"`+field+`":null}`))
 			rec := testutil.RecordResponse(req, api.HandleConfigSave)
 			testutil.Equal(t, rec.Code, http.StatusBadRequest)
@@ -262,7 +262,7 @@ func TestHandleConfigSaveRejectsProxyWithoutPublishingOrPersisting(t *testing.T)
 			a, s, _ := setupConfigAPI(t)
 			ctx := context.Background()
 			before := a.ConfigSnapshot()
-			testutil.NoError(t, s.SetSetting(ctx, "config", "unchanged"))
+			testutil.NoError(t, s.CompareAndSaveConfig(ctx, "", "unchanged", ""))
 			hookCalled := false
 			a.SetConfigChangeHook(func(*config.Config) { hookCalled = true })
 			patch := map[string]string{field: "http://proxy-user:proxy-secret@proxy.local:%zz"}
