@@ -18,7 +18,11 @@ function harness({ challenge, getError } = {}) {
       addEventListener: (type, fn) => listeners.push(fn),
       removeEventListener: (type, fn) => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
     },
-    URL,
+    URL, AbortController, setTimeout, clearTimeout,
+    fetch: async (url, opts) => {
+      calls.push([url, 'SDK', opts.credentials, opts.integrity]);
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    },
     document: { currentScript: { src: 'https://gateway.invalid/private/js/account-verification.js?v=1' },
       getElementById: (id) => ({ verificationFrame: frame, verificationStatus: status })[id] || null },
     ConsoleUI: { modal: (id, open) => modals.push([id, open]) },
@@ -47,8 +51,7 @@ test('the captcha SDK runs only in a sandboxed frame without same-origin access'
   assert.match(frameTag, /sandbox="allow-scripts"/);
   assert.doesNotMatch(frameTag, /allow-same-origin/);
   const doc = harness().api.frameDocument();
-  assert.ok(doc.indexOf('https://gateway.invalid/private/js/doubao/') < doc.indexOf('https://lf-rc1.'));
-  assert.match(doc, /https:\/\/gateway\.invalid\/private\/js\/doubao\/1\.0\.0\.739\/captcha\.js/);
+  assert.match(doc, /URL.createObjectURL/);
   assert.match(doc, /rmc-captcha\/1\.0\.0\.739\/captcha\.js/);
   assert.match(doc, /event\.source !== parent/);
 });
@@ -61,7 +64,7 @@ test('an upstream error is not a displayed or completed challenge', async () => 
   h.dispatch(h.frameWindow, { source: 'doubao-verify', type: 'error', detail: '参数错误[5005][501]' });
   assert.match(h.status.textContent, /参数错误\[5005\]\[501\]/);
   await h.api.reload();
-  assert.deepEqual(h.calls.map(c => c[1]), ['GET', 'GET']);
+  assert.deepEqual(h.calls.map(c => c[1]), ['GET', 'SDK', 'GET', 'SDK']);
   assert.equal(h.listeners.length, 1);
 });
 
@@ -74,14 +77,19 @@ test('the challenge reaches only the frame and an answer lifts the park', async 
   h.dispatch({}, { source: 'doubao-verify', type: 'ready' });
   h.dispatch({}, { source: 'doubao-verify', type: 'success' });
   assert.equal(h.posted.length, 0);
-  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[1][0], 'https://gateway.invalid/private/js/doubao/1.0.0.739/captcha.js');
+  assert.equal(h.calls[1][2], 'omit');
+  assert.match(h.calls[1][3], /^sha256-/);
   h.dispatch(h.frameWindow, { source: 'doubao-verify', type: 'ready' });
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.posted.length, 1);
+  assert.equal(h.posted[0].data.sdk.byteLength, 8);
   assert.deepEqual(JSON.parse(JSON.stringify(h.posted[0].data.params)), challenge.params);
   h.dispatch(h.frameWindow, { source: 'doubao-verify', type: 'success' });
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(h.calls[1], ['/api/accounts/7/verification', 'POST', { version: challenge.version }]);
-  assert.deepEqual(h.calls[2], ['reload']);
+  assert.deepEqual(h.calls[2], ['/api/accounts/7/verification', 'POST', { version: challenge.version }]);
+  assert.deepEqual(h.calls[3], ['reload']);
   assert.equal(h.toasts.at(-1)[1], 'success');
   assert.equal(h.listeners.length, 0, 'the message listener outlived the dialog');
 });

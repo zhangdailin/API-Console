@@ -11,12 +11,24 @@
 // and each side checks the other's window.
 (() => {
   const scriptURL = document.currentScript?.src;
+  const mirror = scriptURL && new URL('doubao/1.0.0.739/captcha.js', scriptURL).href;
+  const integrity = 'sha256-IocK0F2fXE18vwj839l5gv+UPH4Z7IxtXLgrb5W3fzI=';
   const SDK_SOURCES = [
-    ...(scriptURL ? [new URL('doubao/1.0.0.739/captcha.js', scriptURL).href] : []),
     'https://lf-rc1.yhgfb-cn-static.com/obj/rc-verifycenter/rmc-captcha/1.0.0.739/captcha.js',
     'https://lf-rc2.yhgfb-cn-static.com/obj/rc-verifycenter/rmc-captcha/1.0.0.739/captcha.js',
     'https://lf-cdn-tos.bytescm.com/obj/rc-verifycenter/rmc-captcha/1.0.0.739/captcha.js',
   ];
+
+  // Fetch public bytes without admin credentials. An opaque iframe cannot
+  // directly fetch a private-network origin in some browsers.
+  async function readMirror(signal) {
+    if (!mirror) return null;
+    try {
+      const response = await fetch(mirror, { credentials: 'omit', integrity, redirect: 'error', signal });
+      if (response.ok) return await response.arrayBuffer();
+    } catch (_) { /* Try the official CDN URLs inside the isolated frame. */ }
+    return null;
+  }
 
   // frameDocument is the sandboxed page. It loads the SDK once it receives the
   // challenge and reports only what happened, never the SDK's result payload.
@@ -33,9 +45,11 @@
     if (index >= sources.length) { send('error', '无法下载官方验证组件，请稍后重试，或打开豆包官网完成验证。'); return; }
     var script = document.createElement('script');
     script.src = sources[index];
-    script.crossOrigin = 'anonymous';
-    script.integrity = 'sha256-IocK0F2fXE18vwj839l5gv+UPH4Z7IxtXLgrb5W3fzI=';
-    var timer = setTimeout(next, index === 0 ? 13000 : 6000);
+    if (!script.src.startsWith('blob:')) {
+      script.crossOrigin = 'anonymous';
+      script.integrity = ${JSON.stringify(integrity)};
+    }
+    var timer = setTimeout(next, 6000);
     function next() {
       clearTimeout(timer);
       script.onload = script.onerror = null;
@@ -93,6 +107,9 @@
   window.addEventListener('message', function (event) {
     if (event.source !== parent || started || !event.data || event.data.source !== 'doubao-verify-host') return;
     started = true;
+    if (event.data.sdk instanceof ArrayBuffer) {
+      sources.unshift(URL.createObjectURL(new Blob([event.data.sdk], { type: 'application/javascript' })));
+    }
     start(event.data.params || {});
   });
   send('ready');
@@ -110,7 +127,11 @@
   }
 
   function close() {
-    if (active) window.removeEventListener('message', active.listener);
+    if (active) {
+      window.removeEventListener('message', active.listener);
+      active.controller.abort();
+      clearTimeout(active.timeout);
+    }
     active = null;
     const frame = document.getElementById('verificationFrame');
     if (frame) frame.removeAttribute('srcdoc');
@@ -145,11 +166,19 @@
     }
     close();
     const frame = document.getElementById('verificationFrame');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 13000);
+    const sdk = readMirror(controller.signal).finally(() => clearTimeout(timeout));
     const listener = (event) => {
       if (!active || event.source !== frame.contentWindow || !event.data || event.data.source !== 'doubao-verify') return;
       switch (event.data.type) {
         case 'ready':
-          frame.contentWindow.postMessage({ source: 'doubao-verify-host', params: challenge.params }, '*');
+          if (active.sent) return;
+          active.sent = true;
+          sdk.then(bytes => {
+            if (active?.listener !== listener) return;
+            frame.contentWindow.postMessage({ source: 'doubao-verify-host', params: challenge.params, sdk: bytes }, '*', bytes ? [bytes] : []);
+          });
           break;
         case 'loading':
           setStatus('官方组件已加载，正在获取验证题目…', 'info');
@@ -168,7 +197,7 @@
           break;
       }
     };
-    active = { id, listener };
+    active = { id, listener, controller, timeout };
     window.addEventListener('message', listener);
     setStatus('正在加载豆包官方验证组件…', 'info');
     ConsoleUI.modal('verificationModal', true);
