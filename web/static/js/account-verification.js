@@ -10,7 +10,9 @@
 // with the admin session. The frame and this page talk only by postMessage,
 // and each side checks the other's window.
 (() => {
+  const scriptURL = document.currentScript?.src;
   const SDK_SOURCES = [
+    ...(scriptURL ? [new URL('doubao/1.0.0.739/captcha.js', scriptURL).href] : []),
     'https://lf-rc1.yhgfb-cn-static.com/obj/rc-verifycenter/rmc-captcha/1.0.0.739/captcha.js',
     'https://lf-rc2.yhgfb-cn-static.com/obj/rc-verifycenter/rmc-captcha/1.0.0.739/captcha.js',
     'https://lf-cdn-tos.bytescm.com/obj/rc-verifycenter/rmc-captcha/1.0.0.739/captcha.js',
@@ -28,15 +30,53 @@
   var started = false;
   function send(type, detail) { parent.postMessage({ source: 'doubao-verify', type: type, detail: detail || '' }, '*'); }
   function load(index, done) {
-    if (index >= sources.length) { send('error', '官方验证组件加载失败'); return; }
+    if (index >= sources.length) { send('error', '无法下载官方验证组件，请稍后重试，或打开豆包官网完成验证。'); return; }
     var script = document.createElement('script');
     script.src = sources[index];
-    script.onload = done;
-    script.onerror = function () { script.remove(); load(index + 1, done); };
+    script.crossOrigin = 'anonymous';
+    script.integrity = 'sha256-IocK0F2fXE18vwj839l5gv+UPH4Z7IxtXLgrb5W3fzI=';
+    var timer = setTimeout(next, index === 0 ? 13000 : 6000);
+    function next() {
+      clearTimeout(timer);
+      script.onload = script.onerror = null;
+      script.remove();
+      load(index + 1, done);
+    }
+    script.onerror = next;
+    script.onload = function () {
+      clearTimeout(timer);
+      if (!window.bdCaptcha || typeof window.bdCaptcha.CaptchaVerify !== 'function') { next(); return; }
+      done();
+    };
     document.head.appendChild(script);
   }
+  function observeChallenge() {
+    var root = document.getElementById('c');
+    var state = '';
+    var deadline = Date.now() + 18000;
+    function inspect() {
+      var text = root.innerText || '';
+      var failure = text.match(/参数错误|验证已过期|网络环境较差|加载失败|网络异常|请求失败|验证失效/);
+      var image = Array.from(root.querySelectorAll('img')).some(function (img) {
+        return img.complete && img.naturalWidth >= 50 && img.naturalHeight >= 40 && img.getClientRects().length;
+      });
+      var next = failure ? 'error' : image ? 'rendered' : Date.now() >= deadline ? 'timeout' : 'waiting';
+      if (next === state) return;
+      state = next;
+      if (failure) {
+        var codes = text.match(/\\[[0-9]{3,5}\\]/g) || [];
+        send('error', '豆包提示：' + failure[0] + codes.slice(0, 2).join('') + '。可在组件内刷新；仍失败请前往豆包官网验证。');
+      } else if (next === 'rendered') send('rendered');
+      else if (next === 'timeout') send('error', '未能确认题面已加载。若未显示题目，请重新加载或前往豆包官网验证。');
+      else send('loading');
+    }
+    root.addEventListener('load', inspect, true);
+    new MutationObserver(inspect).observe(root, {childList: true, subtree: true, characterData: true, attributes: true});
+    setTimeout(inspect, 18100);
+    inspect();
+  }
   function start(params) {
-    load(0, function () {
+    load(0, async function () {
       try {
         var instance = new window.bdCaptcha.CaptchaVerify({
           info: params.info, ele: 'c', host: params.host, env: params.env,
@@ -44,10 +84,10 @@
           closeCb: function () { send('closed'); },
           feedbackSubmitCb: function () {}
         });
-        instance.init();
-        instance.render(params.verify_data);
-        send('rendered');
-      } catch (err) { send('error', String(err && err.message || err)); }
+        observeChallenge();
+        await instance.init();
+        await instance.render(params.verify_data);
+      } catch (_) { send('error', '官方组件未能初始化，请重新加载或前往豆包官网验证。'); }
     });
   }
   window.addEventListener('message', function (event) {
@@ -111,6 +151,9 @@
         case 'ready':
           frame.contentWindow.postMessage({ source: 'doubao-verify-host', params: challenge.params }, '*');
           break;
+        case 'loading':
+          setStatus('官方组件已加载，正在获取验证题目…', 'info');
+          break;
         case 'rendered':
           setStatus('请完成下方的豆包官方验证', '');
           break;
@@ -132,5 +175,5 @@
     frame.srcdoc = frameDocument();
   }
 
-  globalThis.AccountVerification = { open, close, frameDocument };
+  globalThis.AccountVerification = { open, close, frameDocument, reload: () => active && open(active.id) };
 })();

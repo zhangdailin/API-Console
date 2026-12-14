@@ -76,6 +76,10 @@ func StaticHandler() http.Handler {
 	subFS, _ := fs.Sub(staticFS, "static")
 	files := http.FileServer(http.FS(subFS))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == doubaoSDKPath {
+			doubaoSDK.ServeHTTP(w, r)
+			return
+		}
 		ext := strings.ToLower(path.Ext(r.URL.Path))
 		versioned := strings.TrimSpace(r.URL.Query().Get("v")) != ""
 		switch {

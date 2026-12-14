@@ -119,6 +119,10 @@
         <button class="modal-close" type="button" onclick="AccountVerification.close()" aria-label="关闭验证窗口">&times;</button>
       </div>
       <p class="helper-text verification-status" id="verificationStatus" role="status" aria-live="polite"></p>
+      <div class="accounts-action-cluster">
+        <button type="button" class="btn" onclick="AccountVerification.reload()">重新加载</button>
+        <a class="btn" href="https://www.doubao.com/" target="_blank" rel="noopener noreferrer">打开豆包官网</a>
+      </div>
       <iframe id="verificationFrame" class="verification-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="豆包官方人机验证"></iframe>
       <p class="helper-text">验证组件来自豆包官方，在隔离框架中运行，无法访问本后台。完成后账号恢复调度，下一次请求会确认上游是否放行。</p>
     </div>

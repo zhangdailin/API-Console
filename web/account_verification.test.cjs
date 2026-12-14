@@ -18,7 +18,9 @@ function harness({ challenge, getError } = {}) {
       addEventListener: (type, fn) => listeners.push(fn),
       removeEventListener: (type, fn) => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
     },
-    document: { getElementById: (id) => ({ verificationFrame: frame, verificationStatus: status })[id] || null },
+    URL,
+    document: { currentScript: { src: 'https://gateway.invalid/private/js/account-verification.js?v=1' },
+      getElementById: (id) => ({ verificationFrame: frame, verificationStatus: status })[id] || null },
     ConsoleUI: { modal: (id, open) => modals.push([id, open]) },
     ConsoleAPI: {
       jsonOptions: (method, value) => ({ method, body: JSON.stringify(value) }),
@@ -45,8 +47,22 @@ test('the captcha SDK runs only in a sandboxed frame without same-origin access'
   assert.match(frameTag, /sandbox="allow-scripts"/);
   assert.doesNotMatch(frameTag, /allow-same-origin/);
   const doc = harness().api.frameDocument();
+  assert.ok(doc.indexOf('https://gateway.invalid/private/js/doubao/') < doc.indexOf('https://lf-rc1.'));
+  assert.match(doc, /https:\/\/gateway\.invalid\/private\/js\/doubao\/1\.0\.0\.739\/captcha\.js/);
   assert.match(doc, /rmc-captcha\/1\.0\.0\.739\/captcha\.js/);
   assert.match(doc, /event\.source !== parent/);
+});
+
+test('an upstream error is not a displayed or completed challenge', async () => {
+  const h = harness({ challenge });
+  await h.api.open(505);
+  h.dispatch(h.frameWindow, { source: 'doubao-verify', type: 'loading' });
+  assert.match(h.status.textContent, /获取验证题目/);
+  h.dispatch(h.frameWindow, { source: 'doubao-verify', type: 'error', detail: '参数错误[5005][501]' });
+  assert.match(h.status.textContent, /参数错误\[5005\]\[501\]/);
+  await h.api.reload();
+  assert.deepEqual(h.calls.map(c => c[1]), ['GET', 'GET']);
+  assert.equal(h.listeners.length, 1);
 });
 
 test('the challenge reaches only the frame and an answer lifts the park', async () => {
