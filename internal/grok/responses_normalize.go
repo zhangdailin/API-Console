@@ -108,6 +108,9 @@ func normalizeBuildResponsesPayload(payload map[string]any) error {
 		tools = append(tools, map[string]any{"type": "x_search"})
 	}
 	payload["tools"] = tools
+	if payload["tool_choice"] == nil {
+		payload["tool_choice"] = "auto"
+	}
 	return responses.ValidateToolsAndHistory(payload)
 }
 

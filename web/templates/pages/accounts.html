@@ -68,6 +68,7 @@
           <button type="button" data-account-view="table" title="列表视图" aria-label="列表视图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg></button>
         </div>
         <div class="accounts-actions">
+          <button class="btn" id="grokDashboardSyncBtn" type="button" hidden title="同步所选账号的个人周额度。未勾选时同步当前 Grok 分组，关联的 Web 与 Build 只读取一次。">同步共享周额度</button>
           <div class="accounts-action-cluster" data-sso-toolbar>
             <button class="btn" id="grokSSORefreshBtn" type="button" title="同步勾选的（未勾选则全部）Grok SSO 账号的额度与身份">同步 SSO 额度</button>
             <button class="btn" id="grokSSONSFWBtn" type="button" title="为勾选的（未勾选则全部）Grok SSO 账号开启 NSFW">开启 NSFW</button>

@@ -7,7 +7,10 @@ import (
 )
 
 // Keep the repository's known Build baseline; this is not a latest-version lookup.
-const grokCLIClientVersion = "1.0.60"
+const (
+	grokCLIClientVersion = "2.0.15"
+	grokCLIUserAgent     = "Cursor-CLI/unknown"
+)
 
 var grokCLIProductVersion = regexp.MustCompile(`(^|[ \t])grok-(?:shell|pager)/[0-9][0-9A-Za-z.+-]*`)
 
@@ -35,7 +38,7 @@ func normalizedGrokVersion(value string) string {
 
 func legacyGrokVersion(value string) bool {
 	version, _, _ := strings.Cut(strings.TrimPrefix(value, "v"), "+")
-	version, prerelease, _ := strings.Cut(version, "-")
+	version, _, _ = strings.Cut(version, "-")
 	parts := strings.Split(version, ".")
 	if len(parts) != 3 {
 		return false
@@ -51,12 +54,7 @@ func legacyGrokVersion(value string) bool {
 		}
 		numbers[i] = n
 	}
-	baseline := strings.Split(grokCLIClientVersion, ".")
-	for i, n := range numbers {
-		minimum, _ := strconv.ParseUint(baseline[i], 10, 64)
-		if n != minimum {
-			return n < minimum
-		}
-	}
-	return prerelease != ""
+	// The last stock shell was 1.0.60. Do not silently replace explicit
+	// versions above that baseline when switching the default to Unified CLI.
+	return numbers[0] == 0 || (numbers[0] == 1 && numbers[1] == 0 && numbers[2] <= 60)
 }

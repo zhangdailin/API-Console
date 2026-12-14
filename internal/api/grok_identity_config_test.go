@@ -19,7 +19,7 @@ func TestPersistConfigMigratesGrokIdentity(t *testing.T) {
 	testutil.NoError(t, err)
 	var saved config.Config
 	testutil.NoError(t, json.Unmarshal([]byte(raw), &saved))
-	testutil.Equal(t, saved.GrokCLIClientVersion, "1.0.60")
-	testutil.Equal(t, saved.GrokCLIUserAgent, "grok-shell/1.0.60 (linux; aarch64)")
-	testutil.Equal(t, a.config.Load().GrokCLIClientVersion, "1.0.60")
+	testutil.Equal(t, saved.GrokCLIClientVersion, "2.0.15")
+	testutil.Equal(t, saved.GrokCLIUserAgent, "grok-shell/2.0.15 (linux; aarch64)")
+	testutil.Equal(t, a.config.Load().GrokCLIClientVersion, "2.0.15")
 }

@@ -59,3 +59,23 @@ func TestCLIStreamingNegotiatesUnbufferedSSE(t *testing.T) {
 	}
 	testutil.False(t, headers.Get("X-XAI-Token-Auth") == "" || headers.Get("Authorization") == "", "OAuth identity lost")
 }
+
+func TestBuildDiscoverySendsUnifiedCLIHeaders(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" || r.Header.Get("x-authenticateresponse") != "authenticate-response" ||
+			r.Header.Get("User-Agent") != "Cursor-CLI/unknown" || r.Header.Get("x-grok-client-version") != "2.0.15" {
+			t.Error("missing Unified CLI model discovery headers")
+		}
+		hits.Add(1)
+		io.WriteString(w, `{"data":[{"id":"grok-4.7"}]}`)
+	}))
+	defer server.Close()
+	client, account := headerTimeoutTestClient(t, server, time.Second)
+	_, err := client.VerifyAccount(t.Context(), account)
+	testutil.NoError(t, err)
+	catalog, err := client.FetchModelCatalog(t.Context(), account)
+	testutil.NoError(t, err)
+	testutil.Equal(t, len(catalog), 1)
+	testutil.Equal(t, hits.Load(), int32(2))
+}

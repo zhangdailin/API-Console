@@ -35,6 +35,7 @@ func registerGrokWebAdminRoutes(mux *http.ServeMux, sessionAuth func(http.Handle
 	// SSO accounts. Cookies are write-only; responses name accounts by ID.
 	mux.HandleFunc("/api/grok/sso/import", sessionAuth(webHandler.HandleSSOImport))
 	mux.HandleFunc("/api/grok/sso/refresh", sessionAuth(webHandler.HandleSSORefresh))
+	mux.HandleFunc("/api/grok/dashboard/sync", sessionAuth(webHandler.HandleDashboardSync))
 	mux.HandleFunc("/api/grok/sso/nsfw", sessionAuth(webHandler.HandleSSONSFW))
 	mux.HandleFunc("/api/grok/sso/convert-build", sessionAuth(grokHandler.HandleSSOConvertBuild))
 	mux.HandleFunc("/api/grok/availability", sessionAuth(webHandler.HandleAvailability))

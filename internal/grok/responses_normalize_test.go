@@ -94,3 +94,18 @@ func TestNativeToolsPreserveNamesConstraintsAndArguments(t *testing.T) {
 		testutil.False(t, ok, "historical aliases must not resolve")
 	}
 }
+
+func TestBuildToolChoiceDefaultAfterNormalization(t *testing.T) {
+	tools := []any{map[string]any{"type": "function", "name": "read"}}
+	for _, choice := range []any{nil, "none", "required"} {
+		payload := map[string]any{"tools": tools, "tool_choice": choice}
+		testutil.NoError(t, normalizeBuildResponsesPayload(payload))
+		if choice == nil {
+			choice = "auto"
+		}
+		testutil.Equal(t, payload["tool_choice"], choice)
+	}
+	payload := map[string]any{"tools": []any{}, "tool_choice": "auto"}
+	testutil.NoError(t, normalizeBuildResponsesPayload(payload))
+	testutil.False(t, payload["tool_choice"] != nil)
+}

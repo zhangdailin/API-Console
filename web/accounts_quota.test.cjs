@@ -273,3 +273,17 @@ test('legacy Console credentials are excluded from Web and Build account filters
   assert.equal(context.isSidebarGrokWebAccount({ ...account, grok_provider: 'web' }), true);
   assert.equal(context.isSidebarGrokWebAccount({ ...account, grok_provider: '' }), true);
 });
+
+test('Grok shared Dashboard quota supersedes estimates only before reset', () => {
+  const context = load();
+  const account = buildFreeAccount({ grok_dashboard_source_id: 42,
+    grok_dashboard_quota: { plan: 'Personal', budget_cents: 1000, used_cents: 1250,
+      synced_at: new Date().toISOString(), reset_at: new Date(Date.now() + 3600000).toISOString() } });
+  assert.match(context.buildSubscriptionMarkup(account), /Personal/);
+  const markup = context.buildQuotaMarkup(account);
+  assert.match(markup, /共享周额度.*\$12\.50.*\$10\.00/);
+  assert.doesNotMatch(markup, /≈/);
+  account.grok_dashboard_quota.reset_at = new Date(0).toISOString();
+  assert.match(context.buildQuotaMarkup(account), /待同步/);
+  assert.doesNotMatch(context.buildSubscriptionMarkup(account), /Personal/);
+});

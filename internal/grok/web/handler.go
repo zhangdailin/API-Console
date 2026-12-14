@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 const maxEditImageBytes = 50 * 1024 * 1024
@@ -35,7 +37,8 @@ type Handler struct {
 	instanceID  string
 	auditLogger audit.Logger
 
-	quota grokbase.QuotaQueue
+	quota         grokbase.QuotaQueue
+	dashboardSync singleflight.Group
 
 	// videoBackend serves video routes of another plane; see video_backend.go.
 	videoBackend VideoBackend

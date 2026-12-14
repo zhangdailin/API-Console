@@ -322,7 +322,12 @@ func (c *Config) GrokCLIOAuthTokenURLOrDefault() string {
 // requests. A fixed CLI identity (not the browser UA) is required upstream.
 func (c *Config) GrokCLIUserAgentOrDefault() string {
 	if c != nil && strings.TrimSpace(c.GrokCLIUserAgent) != "" {
-		return grokCLIProductVersion.ReplaceAllStringFunc(strings.TrimSpace(c.GrokCLIUserAgent), func(product string) string {
+		ua := strings.TrimSpace(c.GrokCLIUserAgent)
+		// Migrate only the previous stock profile. Preserve custom products and platforms.
+		if ua == "grok-shell/1.0.60 (linux; x86_64)" && c.GrokCLIClientVersionOrDefault() == grokCLIClientVersion {
+			return grokCLIUserAgent
+		}
+		return grokCLIProductVersion.ReplaceAllStringFunc(ua, func(product string) string {
 			name, version, _ := strings.Cut(product, "/")
 			if legacyGrokVersion(version) {
 				return name + "/" + c.GrokCLIClientVersionOrDefault()
@@ -330,7 +335,10 @@ func (c *Config) GrokCLIUserAgentOrDefault() string {
 			return product
 		})
 	}
-	return "grok-shell/" + c.GrokCLIClientVersionOrDefault() + " (linux; x86_64)"
+	if version := c.GrokCLIClientVersionOrDefault(); strings.HasPrefix(strings.TrimPrefix(version, "v"), "1.") {
+		return "grok-shell/" + version + " (linux; x86_64)"
+	}
+	return grokCLIUserAgent
 }
 
 // GrokCLIClientVersionOrDefault returns the x-grok-client-version header value.

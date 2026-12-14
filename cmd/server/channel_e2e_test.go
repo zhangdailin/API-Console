@@ -15,6 +15,7 @@ import (
 
 	"orchids-api/internal/api"
 	"orchids-api/internal/config"
+	"orchids-api/internal/grok"
 	"orchids-api/internal/handler"
 	"orchids-api/internal/loadbalancer"
 	"orchids-api/internal/middleware"
@@ -74,7 +75,11 @@ func newRouteMux(t *testing.T, redisPrefix string, cfg *config.Config) (*http.Se
 	renderer, err := template.NewRenderer()
 	testutil.NoError(t, err, "template.NewRenderer() error = %v")
 	mux := http.NewServeMux()
-	registerRoutes(mux, cfg, s, h, nil, apiHandler, middleware.NewConcurrencyLimiter(4, 0), nil, renderer)
+	var grokHandler *grok.Handler
+	if cfg.GrokWebBaseURL != "" {
+		grokHandler = grok.NewHandler(cfg, lb)
+	}
+	registerRoutes(mux, cfg, s, h, grokHandler, apiHandler, middleware.NewConcurrencyLimiter(4, 0), nil, renderer)
 	return mux, s, h
 }
 

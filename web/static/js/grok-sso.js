@@ -223,6 +223,8 @@
     if (planes) planes.hidden = !grok;
     if (!grok && state.plane) state.plane = "";
     document.querySelectorAll("[data-grok-plane]").forEach((tab) => tab.classList.toggle("active", tab.dataset.grokPlane === state.plane));
+    const dashboard = $("grokDashboardSyncBtn");
+    if (dashboard) dashboard.hidden = !grok;
     const showWebActions = grok && state.plane !== "build";
     document.querySelectorAll("[data-sso-toolbar]").forEach((node) => { node.hidden = !showWebActions; });
   }
@@ -234,27 +236,38 @@
     else syncToolbar();
   }
 
-  // selectedWebAccountIDs returns the checked Web SSO rows, or every Web SSO
-  // account when nothing is checked.
-  function selectedWebAccountIDs() {
-    const all = (typeof accounts !== "undefined" ? accounts : []).filter((acc) => isSidebarGrokWebAccount(acc));
+  function selectedAccountIDs(dashboard) {
+    const all = (typeof accounts !== "undefined" ? accounts : []).filter((acc) => dashboard
+      ? String(acc.account_type || "").toLowerCase() === "grok" && matchesPlane(acc)
+      : isSidebarGrokWebAccount(acc));
     const checked = new Set(Array.from(document.querySelectorAll(".row-checkbox:checked")).map((cb) => String(parseDataId(cb.dataset.id || ""))));
     const picked = checked.size ? all.filter((acc) => checked.has(String(acc.id))) : all;
-    return picked.map((acc) => acc.id);
+    return [...new Set(picked.map((acc) => dashboard ? acc.grok_dashboard_source_id || acc.id : acc.id))];
   }
 
-  async function batch(path, label) {
-    const ids = selectedWebAccountIDs();
-    if (!ids.length) { showToast("没有可操作的 Grok Web 账号", "error"); return; }
-    if (!confirm(`对 ${ids.length} 个 Grok Web 账号执行「${label}」？`)) return;
+  async function batch(path, label, dashboard = false) {
+    const ids = selectedAccountIDs(dashboard);
+    const scope = dashboard ? "Grok" : "Grok Web";
+    if (!ids.length) { showToast(`没有可操作的 ${scope} 账号`, "error"); return; }
+    if (!confirm(`对 ${ids.length} 个 ${scope} 账号执行「${label}」？`)) return;
+    const button = dashboard && $("grokDashboardSyncBtn");
+    if (button) button.disabled = true;
     showToast(`正在${label}…`, "info");
     try {
-      const result = await ConsoleAPI.json(path, ConsoleAPI.jsonOptions("POST", { account_ids: ids }));
-      const firstError = (Array.isArray(result.results) ? result.results : []).find((item) => !item.success && item.error)?.error;
-      showToast(`${label}完成：成功 ${result.ok || 0}，失败 ${result.failed || 0}${firstError ? `（${firstError}）` : ""}`, result.failed ? "error" : "success");
+      let ok = 0, failed = 0, firstError = "";
+      const size = dashboard ? 5 : ids.length;
+      for (let i = 0; i < ids.length; i += size) {
+        if (button) button.textContent = `同步中 ${i}/${ids.length}`;
+        const result = await ConsoleAPI.json(path, ConsoleAPI.jsonOptions("POST", { account_ids: ids.slice(i, i + size) }));
+        ok += result.ok || 0;
+        failed += result.failed || 0;
+        firstError ||= (Array.isArray(result.results) ? result.results : []).find((item) => !item.success && item.error)?.error;
+      }
+      showToast(`${label}完成：成功 ${ok}，失败 ${failed}${firstError ? `（${firstError}）` : ""}`, failed ? "error" : "success");
     } catch (err) {
       showToast(`${label}失败: ${err.message || err}`, "error");
     } finally {
+      if (button) { button.disabled = false; button.textContent = label; }
       if (typeof loadAccounts === "function") loadAccounts();
     }
   }
@@ -266,6 +279,7 @@
     $("grokSSOUpload")?.addEventListener("click", () => $("grokSSOFile")?.click());
     $("grokSSOFile")?.addEventListener("change", (event) => { readFile(event.target.files?.[0]); event.target.value = ""; });
     $("grokSSOSubmit")?.addEventListener("click", submit);
+    $("grokDashboardSyncBtn")?.addEventListener("click", () => batch("/api/grok/dashboard/sync", "同步共享周额度", true));
     $("grokSSORefreshBtn")?.addEventListener("click", () => batch("/api/grok/sso/refresh", "同步额度"));
     $("grokSSONSFWBtn")?.addEventListener("click", () => batch("/api/grok/sso/nsfw", "开启 NSFW"));
     $("grokSSOConvertBuildBtn")?.addEventListener("click", () => batch("/api/grok/sso/convert-build", "转为 Build"));

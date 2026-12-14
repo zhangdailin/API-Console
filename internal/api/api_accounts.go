@@ -91,12 +91,21 @@ func (a *API) HandleAccounts(w http.ResponseWriter, r *http.Request) {
 				observed = measured
 			}
 		}
+		sources := store.GrokDashboardSources(accounts)
+		dashboard := a.store.GrokDashboardQuotas(r.Context(), sources)
 		normalized := make([]*accountOutput, 0, len(accounts))
 		for _, acc := range accounts {
 			if acc == nil {
 				continue
 			}
-			normalized = append(normalized, normalizeAccountOutputWithUsage(acc, observed))
+			row := normalizeAccountOutputWithUsage(acc, observed)
+			if source := sources[acc.ID]; source != nil {
+				row.Quota["grok_dashboard_source_id"] = source.ID
+				if quota, ok := dashboard[source.ID]; ok {
+					row.Quota["grok_dashboard_quota"] = quota
+				}
+			}
+			normalized = append(normalized, row)
 		}
 		util.WriteJSON(w, normalized)
 

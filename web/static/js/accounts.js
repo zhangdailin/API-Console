@@ -159,10 +159,15 @@ const PLAN_BADGE_STYLES = {
   muted: { bg: "var(--surface-3)", color: "var(--text-muted)" },
 };
 
-// subscriptionBadge renders plan_name / plan_tier / plan_confidence. The tier
-// rules (what counts as free, paid or unread) live on the server; this only
-// chooses words and colours.
+// The Dashboard view expires independently of the account's routing quota.
+function currentDashboardQuota(acc) {
+  const q = acc?.grok_dashboard_quota;
+  return q && Date.parse(q.reset_at) > Date.now() ? q : null;
+}
+
 function subscriptionBadge(acc) {
+  const dashboard = currentDashboardQuota(acc);
+  if (dashboard) return { text: dashboard.plan, ...PLAN_BADGE_STYLES.muted, tip: "Grok 个人 Dashboard 套餐" };
   const channel = accountTypeLabel(acc?.account_type) || "账号";
   const name = String(acc?.plan_name || "").trim();
   switch (String(acc?.plan_tier || "").trim()) {
@@ -604,7 +609,7 @@ function accountQuotaCell(acc, type, markup) {
       "口径: 当前周期剩余 / 周期上限",
       quota.resetAt ? `重置: ${new Date(quota.resetAt).toLocaleString()}` : "",
     ].filter(Boolean).join(" · ") : "尚未读取到 WorkBuddy 计量额度；点刷新立即同步";
-  } else if (quota?.estimated || quota?.quotaUnavailable) {
+  } else if (!currentDashboardQuota(acc) && (quota?.estimated || quota?.quotaUnavailable)) {
     cell.title = quotaTooltip(acc, quota);
   }
   return cell;
@@ -854,6 +859,19 @@ function warpQuotaMarkup(quota) {
 
 // buildQuotaMarkup renders the remaining allowance for every channel.
 function buildQuotaMarkup(acc, quota = getQuotaStats(acc)) {
+  const dashboard = currentDashboardQuota(acc);
+  if (dashboard) {
+    const amount = cents => (cents / 100).toFixed(2);
+    const percent = dashboard.budget_cents > 0 ? `${Math.round(dashboard.used_cents / dashboard.budget_cents * 100)}% · ` : "";
+    const weekly = `<div style="white-space:normal" title="Dashboard · ${escapeHtml(new Date(dashboard.synced_at).toLocaleString())}">共享周额度 · 已用 $${amount(dashboard.used_cents)} / $${amount(dashboard.budget_cents)}<div style="color:var(--text-muted);font-size:0.75rem">${percent}${formatQuotaReset(dashboard.reset_at)}</div></div>`;
+    return weekly + (quota?.grokWeb ? grokWebWindowMarkup("Auto", quota.auto) + grokWebWindowMarkup("Fast", quota.fast) + grokWebMediaMarkup(acc.grok_web_quota?.imagine) : "");
+  }
+  const native = nativeQuotaMarkup(acc, quota);
+  if (!acc?.grok_dashboard_source_id) return native;
+  return `<div style="color:var(--text-muted);font-size:0.75rem">共享周额度 · 待同步</div>${native}`;
+}
+
+function nativeQuotaMarkup(acc, quota) {
   if (quota?.warpPools) return warpQuotaMarkup(quota);
   if (quota && quota.grokWeb) {
     if (quota.unsynced) {

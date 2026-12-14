@@ -100,13 +100,17 @@ Cline 套餐只读取官方 `/users/me/plan` 的 `success=true`、`data.plan` �
 | Cline | `cline_api_base_url`、`cline_workos_client_id`、`cline_workos_authorize_url`、`cline_workos_token_url`、`cline_http2_enabled` | API 与 WorkOS 授权分别配置 |
 | Doubao | `doubao_base_url`、`doubao_accounts_url`、`doubao_user_agent`、`doubao_request_gap_ms` | 默认使用 doubao.com / accounts.doubao.com；扫码 Cookie 与设备身份加密保存，最小请求间隔默认 3 秒 |
 | Grok | `grok_cli_base_url`、`grok_cli_user_agent`、`grok_cli_client_version`、`grok_cli_client_identifier` | 默认 Build CLI 网关和 CLI 身份 |
-
-Build CLI 身份沿用仓库基线 `1.0.60`。加载配置和管理端保存配置时，可识别的旧语义版本会自动归一化；`grok-shell`、`grok-pager` UA 中的旧版本同步更新并保留平台信息。更高版本及自定义产品身份保持可配置。Redis 中的旧配置在下次正常保存时写回归一化结果，无需删除账号或凭据。上游返回 `426` 时，推理接口返回 `503 upstream_upgrade_required`，提示管理员更新 Build 身份；不会因此切换、禁用或冷却账号，也不会自动探测、下载新版本。
 | Grok | `grok_cli_oauth_client_id`、`grok_cli_oauth_device_url`、`grok_cli_oauth_token_url` | 默认 auth.x.ai 的设备授权与交换端点 |
 
-Grok 默认 base 为 `https://cli-chat-proxy.grok.com/v1`，CLI 版本当前默认 1.0.60。替换主机前确认协议、账号区域与授权匹配，不能只把字符串域名换掉就宣称区域兼容。
+Build Unified CLI 默认使用 `2.0.15` 和 `Cursor-CLI/unknown`，上一版默认 UA 随基线迁移。加载配置和管理端保存配置时，可识别的旧语义版本会自动归一化；`grok-shell`、`grok-pager` UA 中的旧版本同步更新并保留平台信息。更高版本及自定义产品身份保持可配置。Redis 中的旧配置在下次正常保存时写回归一化结果，无需删除账号或凭据。上游返回 `426` 时，推理接口返回 `503 upstream_upgrade_required`，提示管理员更新 Build 身份；不会因此切换、禁用或冷却账号，也不会自动探测、下载新版本。
+
+Grok 默认 base 为 `https://cli-chat-proxy.grok.com/v1`，CLI 版本当前默认 2.0.15。替换主机前确认协议、账号区域与授权匹配，不能只把字符串域名换掉就宣称区域兼容。
 
 ## 8. Grok 请求
+
+在账号页选择 Grok，点击「同步共享周额度」读取个人 Dashboard 套餐、已用金额、周预算和重置时间。未勾选时同步当前分组；同一用户 ID 仅在 Web 和 Build 各有一个匹配账号时共享快照。独立 Build 账号没有对应的 Web 登录，仍显示原有账单。Dashboard 仅接受已合并且按周计量的个人套餐，过期或同步失败时回到「待同步」；该操作不会更新凭据、路由、冷却或推理余额。
+
+Build 获取模型目录时发送 `x-authenticateresponse`。工具列表经过兼容处理后仍非空且调用方未提供 `tool_choice` 时，使用 `auto`。
 
 | 字段 | 生效方式 |
 |---|---|

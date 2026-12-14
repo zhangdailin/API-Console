@@ -424,6 +424,9 @@ func (c *CLIClient) request(ctx context.Context, acc *store.Account, method, end
 		return nil, err
 	}
 	req.Header = c.cliHeaders(acc, token)
+	if method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/models") {
+		req.Header.Set("x-authenticateresponse", "authenticate-response")
+	}
 	for key, values := range headers {
 		req.Header[key] = append([]string(nil), values...)
 	}
