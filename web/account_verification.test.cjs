@@ -10,7 +10,7 @@ function harness({ challenge, getError } = {}) {
   const posted = [];
   const listeners = [];
   const frameWindow = { postMessage: (data, origin) => posted.push({ data, origin }) };
-  const frame = { contentWindow: frameWindow, srcdoc: '', removeAttribute(name) { delete this[name]; } };
+  const frame = { contentWindow: frameWindow, src: '', removeAttribute(name) { delete this[name]; } };
   const status = { textContent: '', dataset: {} };
   const modals = [];
   const context = vm.createContext({
@@ -50,7 +50,7 @@ test('the captcha SDK runs only in a sandboxed frame without same-origin access'
   const frameTag = html.match(/<iframe[^>]*id="verificationFrame"[^>]*>/)[0];
   assert.match(frameTag, /sandbox="allow-scripts"/);
   assert.doesNotMatch(frameTag, /allow-same-origin/);
-  const doc = harness().api.frameDocument();
+  const doc = fs.readFileSync(path.join(__dirname, 'static/js/doubao-verification.html'), 'utf8');
   assert.match(doc, /URL.createObjectURL/);
   assert.match(doc, /rmc-captcha\/1\.0\.0\.739\/captcha\.js/);
   assert.match(doc, /event\.source !== parent/);
@@ -66,13 +66,15 @@ test('an upstream error is not a displayed or completed challenge', async () => 
   await h.api.reload();
   assert.deepEqual(h.calls.map(c => c[1]), ['GET', 'SDK', 'GET', 'SDK']);
   assert.equal(h.listeners.length, 1);
+  h.api.close();
 });
 
 test('the challenge reaches only the frame and an answer lifts the park', async () => {
   const h = harness({ challenge });
   await h.api.open(7);
   assert.deepEqual(h.calls[0], ['/api/accounts/7/verification', 'GET']);
-  assert.ok(h.frame.srcdoc.includes('bdCaptcha'));
+  assert.equal(h.frame.src, 'https://gateway.invalid/private/js/doubao-verification.html?v=1');
+  assert.equal(h.frame.srcdoc, undefined);
   // Messages from any other window are ignored.
   h.dispatch({}, { source: 'doubao-verify', type: 'ready' });
   h.dispatch({}, { source: 'doubao-verify', type: 'success' });
@@ -98,5 +100,5 @@ test('an account without a recorded challenge says what to do', async () => {
   const h = harness({ getError: 'no recent verification challenge is recorded for this account' });
   await h.api.open(7);
   assert.match(h.toasts[0][0], /先让它处理一次请求/);
-  assert.equal(h.frame.srcdoc, '');
+  assert.equal(h.frame.src, '');
 });

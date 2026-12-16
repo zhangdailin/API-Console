@@ -76,3 +76,24 @@ func TestStaticHandlerCachePolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestDoubaoVerificationDocumentHasIsolatedPolicy(t *testing.T) {
+	assets := StaticHandler()
+	for _, url := range []string{"/js/doubao-verification.html?v=test", "/js/account-verification.js", "/login.html"} {
+		w := httptest.NewRecorder()
+		w.Header().Set("X-Frame-Options", "DENY")
+		assets.ServeHTTP(w, httptest.NewRequest("GET", url, nil))
+		testutil.Equal(t, w.Code, http.StatusOK)
+		policy := w.Header().Get("Content-Security-Policy")
+		if strings.HasPrefix(url, "/js/doubao-verification.html") {
+			testutil.Equal(t, w.Header().Get("X-Frame-Options"), "SAMEORIGIN")
+			testutil.Equal(t, w.Header().Get("Cache-Control"), "no-store")
+			testutil.MustContainAll(t, policy, "sandbox allow-scripts;", "frame-ancestors 'self'", "blob:", "'unsafe-eval'", "https://verify.zijieapi.com")
+			testutil.MustNotContain(t, policy, "allow-same-origin")
+			testutil.MustContain(t, w.Body.String(), "bdCaptcha.CaptchaVerify")
+		} else {
+			testutil.Equal(t, w.Header().Get("X-Frame-Options"), "DENY")
+			testutil.MustNotContain(t, policy, "unsafe-eval")
+		}
+	}
+}

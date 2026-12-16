@@ -47,6 +47,10 @@ func assetVersionFor(assets fs.FS) string {
 		}
 		switch strings.ToLower(path.Ext(name)) {
 		case ".css", ".js":
+		case ".html":
+			if name != "static/js/doubao-verification.html" {
+				return nil
+			}
 		default:
 			return nil
 		}
@@ -78,6 +82,16 @@ func StaticHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == doubaoSDKPath {
 			doubaoSDK.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/js/doubao-verification.html" {
+			// Only this public, credential-free document may be framed. Enforce
+			// the sandbox even if a client navigates to the page on its own.
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+			w.Header().Set("Content-Security-Policy", doubaoFramePolicy)
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("Cache-Control", "no-store")
+			files.ServeHTTP(w, r)
 			return
 		}
 		ext := strings.ToLower(path.Ext(r.URL.Path))

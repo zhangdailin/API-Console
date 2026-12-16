@@ -15,6 +15,15 @@ import (
 const doubaoSDKPath = "/js/doubao/1.0.0.739/captcha.js"
 const doubaoSDKDigest = "22870ad05d9f5c4d7cbf08fcdfd97982ff943c7e19ec8c6d5cb82b6f95b77f32"
 
+const doubaoCDNs = "https://lf-rc1.yhgfb-cn-static.com https://lf-rc2.yhgfb-cn-static.com https://lf-cdn-tos.bytescm.com"
+
+// The pinned SDK's WASM loader also uses dynamic JavaScript. Restrict that
+// permission to the opaque verification document, never the admin page.
+const doubaoFramePolicy = "sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; " +
+	"script-src 'unsafe-inline' 'unsafe-eval' blob: " + doubaoCDNs + "; " +
+	"connect-src https://verify.zijieapi.com " + doubaoCDNs + "; " +
+	"style-src 'unsafe-inline'; img-src data: blob: https:; media-src blob: https:; worker-src blob:; frame-src 'self' blob:"
+
 var doubaoSDK = &sdkCache{client: &http.Client{
 	Timeout:       4 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
