@@ -10,8 +10,8 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// conversationFor opens a child only for a named dialog. An empty ID selects
-// the SDK's one-shot message format without touching either conversation cache.
+// Named dialogs reuse a child. An empty ID asks chat/completion to create
+// a temporary conversation directly, without touching either cache.
 func (c *Client) conversationFor(ctx context.Context, jar cookieJar) (string, error) {
 	if c.dialogIdentity == nil {
 		return "", errors.New("Doubao conversation identity is not bound")

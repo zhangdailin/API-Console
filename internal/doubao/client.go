@@ -209,7 +209,7 @@ func (c *Client) doJSONWithReferer(ctx context.Context, method, target string, b
 	// Passport endpoints reject the CSRF cookie with 2035 wherever they are
 	// called from, so decide by target as well as by the caller's profile.
 	req.Header = c.headers(jar, passport || strings.Contains(target, "/passport/"))
-	if req.URL.Path == "/samantha/chat/completion" {
+	if req.URL.Path == "/samantha/chat/completion" || req.URL.Path == deleteConversationPath {
 		req.Header.Set("Agw-Js-Conv", "str")
 		if csrf := jar["passport_csrf_token"]; csrf != "" {
 			req.Header.Set("X-Tt-Passport-Csrf-Token", csrf)
@@ -394,10 +394,7 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 	if err := waitTurn(ctx, c.acc.ID, c.cfg); err != nil {
 		return err
 	}
-	var localID string
-	if conversationID != "" {
-		localID = fmt.Sprintf("local_%d", time.Now().UnixMilli())
-	}
+	localID := fmt.Sprintf("local_%d", time.Now().UnixMicro())
 	body, err := chatBodyWithAttachments(conversationID, localID, promptText, model, attachments)
 	if err != nil {
 		return err
@@ -427,7 +424,12 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 		c.noteVerification(ctx, err)
 		return withRetryAfter(err, response.Header)
 	}
-	text, err := consumeChatStream(response.Body, func(delta string) {
+	var temporary *temporaryConversation
+	if conversationID == "" {
+		temporary = &temporaryConversation{localID: localID}
+		defer c.scheduleCleanup(jar, temporary)
+	}
+	text, err := consumeConversationStream(response.Body, temporary, func(delta string) {
 		if !toolMode && onMessage != nil {
 			onMessage(upstream.SSEMessage{Type: "model.text-delta", Event: map[string]any{"delta": delta}})
 		}
@@ -483,8 +485,9 @@ func chatBodyWithAttachments(conversationID, localID, text string, model Model, 
 		extra = map[string]string{}
 	}
 	meta := map[string]any{
-		"conversation_id": conversationID,
-		"bot_id":          botID, "last_section_id": "", "last_message_index": nil,
+		"local_conversation_id": localID,
+		"conversation_id":       conversationID,
+		"bot_id":                botID, "last_section_id": "", "last_message_index": nil,
 		"local_permissions": []map[string]any{
 			{"permission_name": "ACCESS_COARSE_LOCATION", "status": 3},
 			{"permission_name": "ACCESS_FINE_LOCATION", "status": 3},
@@ -503,7 +506,9 @@ func chatBodyWithAttachments(conversationID, localID, text string, model Model, 
 		"is_from_click_option": false, "is_from_click_softlink": false,
 		"disable_sse_cache": false, "select_text_action": "", "is_select_text": false,
 		"resend_for_regen": false, "scene_type": 0, "unique_key": util.RandomUUID(), "start_seq": 0,
-		"need_create_conversation": false,
+		"need_create_conversation": conversationID == "",
+		"conversation_init_option": map[string]bool{"need_ack_conversation": true},
+		"conversation_init_ext":    map[string]any{"model_item_key": model.ModelItemKey, "reasoning_effort": effort, "mode_id": model.ModeID},
 		"regen_query_id":           []any{}, "edit_query_id": []any{}, "regen_instruction": "",
 		"no_replace_for_regen": false, "message_from": 0,
 		"shared_app_name": "", "shared_app_id": "",
@@ -524,20 +529,11 @@ func chatBodyWithAttachments(conversationID, localID, text string, model Model, 
 		"conversation_mode": atoi(model.ConversationMode),
 	}
 	ext := map[string]string{
-		"agent_mode": agent, "use_deep_think": strconv.Itoa(model.DeepThink),
+		"conversation_init_option": `{"need_ack_conversation":true}`,
+		"sub_conv_firstmet_type":   "1",
+		"agent_mode":               agent, "use_deep_think": strconv.Itoa(model.DeepThink),
 		"general_task_param": `{"server_do_compare":true}`, "collection_id": "", "is_finish": "1",
 		"commerce_credit_config_enable": "0",
-	}
-	if conversationID == "" {
-		// In once mode, a local conversation ID would request creation.
-		// TOOL_MESSAGE is the SDK storage type, independent of API tool calls.
-		option["message_storage_type"] = 1
-	} else {
-		meta["local_conversation_id"] = localID
-		option["conversation_init_option"] = map[string]bool{"need_ack_conversation": true}
-		option["conversation_init_ext"] = map[string]any{"model_item_key": model.ModelItemKey, "reasoning_effort": effort, "mode_id": model.ModeID}
-		ext["conversation_init_option"] = `{"need_ack_conversation":true}`
-		ext["sub_conv_firstmet_type"] = "1"
 	}
 	return json.Marshal(map[string]any{
 		"client_meta": meta, "option": option, "ext": ext, "user_context": []any{},

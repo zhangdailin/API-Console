@@ -203,10 +203,34 @@ func TestInferenceUsesAutomaticDialogIdentityThroughoutProtocol(t *testing.T) {
 	testutil.True(t, reflect.DeepEqual(before, after), "automatic identity selection modified stored credentials, verdicts or account settings")
 }
 
-func TestTemporaryChatOnlySendsCompletionAndNeverFallsBackToHistory(t *testing.T) {
+func TestTemporaryChatCreatesInlineAndCleansOnlyTheAcknowledgedDialog(t *testing.T) {
 	var calls atomic.Int32
+	deleted := make(chan string, 2)
+	firstDevice := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/chat/completion" || r.Referer() != "http://"+r.Host+"/chat/" {
+		if r.URL.Path == "/im/conversation/batch_del_user_conv" {
+			var body struct {
+				Cmd    int `json:"cmd"`
+				Uplink struct {
+					Delete struct {
+						IDs  []string `json:"conversation_id"`
+						All  *bool    `json:"delete_all"`
+						Type int      `json:"conversation_type"`
+					} `json:"batch_delete_user_conversation_uplink_body"`
+				} `json:"uplink_body"`
+			}
+			err := json.NewDecoder(r.Body).Decode(&body)
+			del := body.Uplink.Delete
+			if err != nil || r.Method != http.MethodPost || body.Cmd != 4171 || del.All == nil || *del.All || del.Type != 3 ||
+				!reflect.DeepEqual(del.IDs, []string{"7130000000000000123"}) || r.Header.Get("Content-Type") != "application/json; encoding=utf-8" ||
+				r.Header.Get("X-Tt-Passport-Csrf-Token") != "rotated" || r.Header.Get("Agw-Js-Conv") != "str" {
+				t.Error("unexpected conversation cleanup request")
+			}
+			deleted <- r.URL.Query().Get("device_id")
+			_, _ = io.WriteString(w, `{"status_code":0}`)
+			return
+		}
+		if r.URL.Path != "/chat/completion" {
 			t.Errorf("unexpected temporary chat request: %s, referer %s", r.URL.Path, r.Referer())
 			http.Error(w, "unexpected route", http.StatusBadRequest)
 			return
@@ -221,18 +245,23 @@ func TestTemporaryChatOnlySendsCompletionAndNeverFallsBackToHistory(t *testing.T
 			t.Error(err)
 			return
 		}
-		if body.Meta["conversation_id"] != "" || body.Meta["local_conversation_id"] != nil ||
-			body.Option["need_create_conversation"] != false || body.Option["message_storage_type"] != float64(1) ||
-			body.Option["conversation_init_option"] != nil || body.Option["conversation_init_ext"] != nil || body.Ext["conversation_init_option"] != nil {
-			t.Error("temporary chat requested a stored conversation")
+		local, _ := body.Meta["local_conversation_id"].(string)
+		init, _ := body.Option["conversation_init_option"].(map[string]any)
+		if body.Meta["conversation_id"] != "" || !strings.HasPrefix(local, "local_") || r.Referer() != "http://"+r.Host+"/chat/"+local ||
+			body.Option["need_create_conversation"] != true || body.Option["message_storage_type"] != float64(0) ||
+			init["need_ack_conversation"] != true || body.Option["conversation_init_ext"] == nil || body.Ext["conversation_init_option"] == nil {
+			t.Error("temporary chat omitted normal message creation parameters")
 		}
 		if !strings.Contains(string(body.Messages), "earlier answer") || !strings.Contains(string(body.Messages), "next question") {
 			t.Error("temporary chat lost client-supplied history")
 		}
 		if calls.Add(1) == 2 {
-			http.Error(w, `{"code":710020202}`, http.StatusBadRequest)
+			_, _ = io.WriteString(w, "event: STREAM_ERROR\ndata: {\"error_code\":710020202}\n\n")
 			return
 		}
+		firstDevice <- r.URL.Query().Get("device_id")
+		http.SetCookie(w, &http.Cookie{Name: "passport_csrf_token", Value: "rotated", Path: "/"})
+		_, _ = fmt.Fprintf(w, "event: SSE_ACK\ndata: {\"ack_client_meta\":{\"local_conversation_id\":%q,\"conversation_id\":\"7130000000000000123\"}}\n\n", local)
 		_, _ = io.WriteString(w, "event: CHUNK_DELTA\ndata: {\"text\":\"OK\"}\n\nevent: SSE_REPLY_END\ndata: {\"end_type\":3}\n\n")
 	}))
 	defer server.Close()
@@ -242,9 +271,11 @@ func TestTemporaryChatOnlySendsCompletionAndNeverFallsBackToHistory(t *testing.T
 		{Role: "user", Content: prompt.MessageContent{Text: "next question"}},
 	}}
 	var events []string
-	err := client.SendRequestWithPayload(t.Context(), req, func(m upstream.SSEMessage) {
+	ctx, cancel := context.WithCancel(t.Context())
+	err := client.SendRequestWithPayload(ctx, req, func(m upstream.SSEMessage) {
 		events = append(events, m.Type)
 	}, nil)
+	cancel()
 	testutil.NoError(t, err)
 	if !reflect.DeepEqual(events, []string{"model.text-delta", "model.finish"}) {
 		t.Fatalf("unexpected stream events: %v", events)
@@ -252,6 +283,31 @@ func TestTemporaryChatOnlySendsCompletionAndNeverFallsBackToHistory(t *testing.T
 	err = client.SendRequestWithPayload(t.Context(), req, nil, nil)
 	if !errors.Is(err, errInvalidChatParameters) || calls.Load() != 2 {
 		t.Fatalf("refused temporary turn was replayed or misclassified: %v, calls=%d", err, calls.Load())
+	}
+	select {
+	case device := <-deleted:
+		if device == "" || device != <-firstDevice {
+			t.Error("cleanup used another dialog identity")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no cleanup after request cancellation")
+	}
+}
+
+func TestTemporaryChatRejectsUnrelatedAndConflictingAcknowledgements(t *testing.T) {
+	ack := func(local, id string) string {
+		return fmt.Sprintf("event: SSE_ACK\ndata: {\"ack_client_meta\":{\"local_conversation_id\":%q,\"conversation_id\":%q}}\n\n", local, id)
+	}
+	for _, stream := range []string{
+		ack("other", "123"), ack("local", "0"), ack("local", "invalid"),
+		ack("local", "123") + ack("local", "456"),
+		strings.Replace(ack("local", "123"), "SSE_ACK", "STREAM_MSG_NOTIFY", 1),
+	} {
+		temp := &temporaryConversation{localID: "local"}
+		_, err := consumeConversationStream(strings.NewReader(stream+"event: STREAM_ERROR\ndata: {\"error_code\":710020202}\n\n"), temp, func(string) {}, func(string) {})
+		if !errors.Is(err, errInvalidChatParameters) || temp.id != "" && !temp.conflict {
+			t.Fatalf("unsafe cleanup target after %q: %+v, err=%v", stream, temp, err)
+		}
 	}
 }
 

@@ -43,16 +43,16 @@ The account's stored tuple and authentication verdict are not overwritten.
 Supply `conversation_id` (including its existing compatible spellings) or
 `X-Conversation-Id` to identify a continuing dialog. Without an explicit ID,
 each chat request is independent and gets a fresh random tuple.
-The gateway sends the Web SDK's one-shot message format directly to
-`/chat/completion` (`message_storage_type: 1`, no local conversation ID,
-`need_create_conversation: false`). It sends the history supplied by the
-caller and does not create, save or delete a conversation through the IM API.
-An upstream refusal never switches the request to a stored conversation.
+The gateway sends the caller's history and requests a temporary conversation
+inside `/chat/completion` using normal message storage. The Web SDK's
+tool-message mode is not a general replacement for chat. No separate IM
+creation request or automatic replay is needed.
 
-Named dialogs keep their regular conversation. One-shot chat does not
-change image or video generation or remove existing history.
-The one-shot format alone cannot establish how long Doubao retains data or
-whether it will rate-limit a request.
+After the stream closes, the gateway requests deletion of just the new
+conversation if the upstream `SSE_ACK` matches its local ID. This cleanup is
+best effort: missing or conflicting acknowledgements, capacity limits, service
+restarts or upstream failures may leave a record in Web history. It does not
+apply to named dialogs or standalone image and video endpoints.
 
 The upstream conversation cache remains process-local; a restart may recreate
 the upstream child even though the derived device tuple remains stable.

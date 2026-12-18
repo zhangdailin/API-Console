@@ -72,6 +72,7 @@ func TestDoubaoRefreshPublishesAndRoutesAccountMenu(t *testing.T) {
 		case "/chat/completion":
 			var req struct {
 				Option struct {
+					Init      map[string]string `json:"conversation_init_ext"`
 					AgentMode int               `json:"agent_mode"`
 					Aggregate map[string]string `json:"aggregate_params"`
 					Config    struct {
@@ -84,6 +85,7 @@ func TestDoubaoRefreshPublishesAndRoutesAccountMenu(t *testing.T) {
 			err := json.NewDecoder(r.Body).Decode(&req)
 			o := req.Option
 			if err != nil || cookie.Value != "a" || o.AgentMode != 1 || o.Aggregate["conversation_mode"] != "2" ||
+				o.Init["mode_id"] != "3" || o.Init["model_item_key"] != "5101" ||
 				o.Aggregate["mode_id"] != "3" || o.Aggregate["model_item_key"] != "5101" || o.Config.Key != "5101" ||
 				o.Config.Think != 3 || o.Config.Extra["memory_profile"] != "300k_230" || o.Aggregate["provider_id"] != "example" {
 				t.Errorf("chat did not use the saved Office route: %+v, error=%v", o, err)

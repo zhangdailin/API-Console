@@ -25,7 +25,7 @@ const (
 var errIncompleteChatStream = errors.New("status=502: Doubao stream ended before a final answer")
 var errInvalidChatParameters = errors.New(apperrors.DoubaoInvalidParametersMessage)
 
-func consumeChatStream(body io.Reader, emit, reasoning func(string)) (string, error) {
+func consumeConversationStream(body io.Reader, temporary *temporaryConversation, emit, reasoning func(string)) (string, error) {
 	var userMessageID string
 	var complete, sawReplyEnd, replyEnded bool
 	var text, found strings.Builder
@@ -79,6 +79,10 @@ func consumeChatStream(body io.Reader, emit, reasoning func(string)) (string, er
 				blockShapes(value, event, shapes)
 			}
 			switch event {
+			case "SSE_ACK":
+				if temporary != nil {
+					temporary.acknowledge(value)
+				}
 			case "SSE_REPLY_END":
 				// json.Unmarshal into any produces float64. Match exactly;
 				// a malformed, unknown, or intermediate end cannot complete.

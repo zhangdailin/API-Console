@@ -702,6 +702,10 @@ func TestHistoryImagesAreReplayedAsCaptions(t *testing.T) {
 	testutil.MustContain(t, got, "![我的猫](https://example.com/cat.png)")
 }
 
+func consumeChatStream(body io.Reader, emit, reasoning func(string)) (string, error) {
+	return consumeConversationStream(body, nil, emit, reasoning)
+}
+
 func consumeStream(body io.Reader, emit func(string)) (string, error) {
 	return consumeChatStream(body, emit, func(string) {})
 }
