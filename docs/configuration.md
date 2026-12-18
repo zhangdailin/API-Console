@@ -98,7 +98,7 @@ Cline 套餐只读取官方 `/users/me/plan` 的 `success=true`、`data.plan` �
 | WorkBuddy | `workbuddy_base_url`、`workbuddy_http2_enabled` | 默认国际服务；HTTP/2 是传输设置 |
 | 非流式响应保活 | `non_stream_keepalive_disabled` | 默认开启。非流式请求静默超过 60 秒时先发出 200 响应头和空白字符，之后每 15 秒补一个换行，最终 JSON 跟在空白之后（JSON 允许前导空白），避免前置代理（Cloudflare 120 秒）以 524 断开。保活后的失败只能以 JSON 错误体返回、状态码保持 200。设为 `true` 关闭 |
 | Cline | `cline_api_base_url`、`cline_workos_client_id`、`cline_workos_authorize_url`、`cline_workos_token_url`、`cline_http2_enabled` | API 与 WorkOS 授权分别配置 |
-| Doubao | `doubao_base_url`、`doubao_accounts_url`、`doubao_user_agent`、`doubao_request_gap_ms` | 默认使用 doubao.com / accounts.doubao.com；扫码 Cookie 与设备身份加密保存，最小请求间隔默认 3 秒 |
+| Doubao | `doubao_base_url`、`doubao_accounts_url`、`doubao_user_agent`、`doubao_request_gap_ms` | 默认使用 doubao.com / accounts.doubao.com；扫码 Cookie 与设备身份加密保存，最小请求间隔默认 3 秒。未指定会话 ID 的聊天固定使用一次性消息 |
 | Grok | `grok_cli_base_url`、`grok_cli_user_agent`、`grok_cli_client_version`、`grok_cli_client_identifier` | 默认 Build CLI 网关和 CLI 身份 |
 | Grok | `grok_cli_oauth_client_id`、`grok_cli_oauth_device_url`、`grok_cli_oauth_token_url` | 默认 auth.x.ai 的设备授权与交换端点 |
 
@@ -130,7 +130,7 @@ Grok 渠道同时承载 Build（OAuth CLI）与 Web（grok.com 网页 SSO Cookie
 | `grok_web_user_agent` | 浏览器 UA，TLS 指纹随 UA 的 Chrome 主版本选择 |
 | `grok_cf_clearance`、`grok_cf_bm` | 手动维护的 Cloudflare Cookie；出现 “Just a moment” 验证时需要 |
 | `grok_statsig_signer_url`、`grok_statsig_id` | `x-statsig-id` 签名：未设置用默认签名器，显式空串关闭，`grok_statsig_id` 为手动值 |
-| `grok_temporary`、`grok_disable_memory`、`grok_custom_instruction` | 网页会话选项：默认临时会话，记忆开关与自定义指令 |
+| `grok_disable_memory`、`grok_custom_instruction` | 网页对话固定使用临时会话；记忆开关和自定义指令独立生效 |
 | `grok_web_rps`、`grok_web_timeout_seconds`、`grok_web_stream_idle_seconds` | 每账号节奏、单请求期限（默认推理期限）、流空闲（默认 90 秒，30–600） |
 | `grok_image_nsfw`、`grok_image_final_min_bytes`、`grok_image_medium_min_bytes` | Imagine 工具页的 NSFW 与图片质量阈值 |
 

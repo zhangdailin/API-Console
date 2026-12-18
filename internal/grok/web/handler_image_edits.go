@@ -28,12 +28,12 @@ func (h *Handler) buildImageEditPayload(spec ModelSpec, prompt string, assets []
 		input["aspectRatio"] = aspectRatio
 	}
 	payload := map[string]any{
+		"temporary": true,
 		"modelName": spec.UpstreamModel, "message": strings.TrimSpace(prompt),
 		"enableImageStreaming": true, "enableSideBySide": true, "sendFinalMetadata": true,
 		"mediaGenInput": map[string]any{"imageToImage": input},
 	}
 	if h != nil && h.configSnapshot() != nil {
-		payload["temporary"] = h.configSnapshot().GrokChatTemporary()
 		payload["disableMemory"] = h.configSnapshot().GrokChatDisableMemory(false)
 		if instruction := h.configSnapshot().GrokChatCustomInstruction(); instruction != "" {
 			payload["customPersonality"] = instruction

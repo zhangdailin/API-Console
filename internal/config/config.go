@@ -126,7 +126,6 @@ type Config struct {
 	GrokStatsigID            string  `json:"grok_statsig_id,omitempty"`
 	GrokConfigCFClearance    string  `json:"grok_cf_clearance,omitempty"`
 	GrokConfigCFBM           string  `json:"grok_cf_bm,omitempty"`
-	GrokTemporary            *bool   `json:"grok_temporary,omitempty"`
 	GrokDisableMemory        *bool   `json:"grok_disable_memory,omitempty"`
 	GrokCustomInstruction    string  `json:"grok_custom_instruction,omitempty"`
 	GrokWebRPS               float64 `json:"grok_web_rps,omitempty"`
@@ -163,7 +162,6 @@ func (c *Config) Clone() *Config {
 	clone.TrustedProxies = append([]string(nil), c.TrustedProxies...)
 	clone.ProxyBypass = append([]string(nil), c.ProxyBypass...)
 	clone.GrokStatsigSignerURL = cloneOptional(c.GrokStatsigSignerURL)
-	clone.GrokTemporary = cloneOptional(c.GrokTemporary)
 	clone.GrokDisableMemory = cloneOptional(c.GrokDisableMemory)
 	clone.GrokImageNSFW = cloneOptional(c.GrokImageNSFW)
 	if c.ProviderConcurrencyLimits != nil {

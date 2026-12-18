@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -199,4 +200,32 @@ func TestGrokWebTransportOnlyReplacesTheProxy(t *testing.T) {
 	testutil.Equal(t, web.ProxyURL, "socks5://web:2")
 	testutil.Equal(t, len(web.ProxyBypass), 0)
 	testutil.Equal(t, cfg.ProxyURL, "http://general:1")
+}
+
+func TestWebConversationsAreTemporaryAcrossCreationPaths(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["temporary"] != true {
+			t.Errorf("%s did not request a temporary conversation: %v", r.URL.Path, err)
+		}
+		_, _ = w.Write([]byte(`{"conversationId":"test-conversation"}`))
+	}))
+	defer server.Close()
+	var cfg config.Config
+	testutil.NoError(t, json.Unmarshal([]byte(`{"grok_temporary":false,"grok_disable_memory":false}`), &cfg))
+	cfg.GrokWebBaseURL, cfg.GrokStatsigSignerURL = server.URL, new("")
+	client := New(&cfg)
+	chat := client.chatPayload(ModelSpec{}, "test", true, 0)
+	testutil.Equal(t, chat["disableMemory"], false)
+	video, err := buildVideoCreatePayload(ModelSpec{}, "test", nil, VideoConfig{VideoLength: 5})
+	testutil.NoError(t, err)
+	edit := (*Handler)(nil).buildImageEditPayload(ModelSpec{}, "test", []string{"ref"}, "")
+	for _, payload := range []map[string]any{chat, client.appChatImagePayload("test"), edit, video} {
+		resp, err := client.doChat(t.Context(), "synthetic", payload)
+		testutil.NoError(t, err)
+		resp.Body.Close()
+	}
+	id, err := client.createAppChatConversation(t.Context(), "synthetic", server.URL+"/imagine")
+	testutil.NoError(t, err)
+	testutil.Equal(t, id, "test-conversation")
 }

@@ -64,7 +64,6 @@ const CONFIG_FIELDS = [
   { id: "cfg_grok_web_timeout_seconds", key: "grok_web_timeout_seconds", type: "secs", optional: true },
   { id: "cfg_grok_web_stream_idle_seconds", key: "grok_web_stream_idle_seconds", type: "secs", optional: true },
   { id: "cfg_grok_web_rps", key: "grok_web_rps", type: "float", optional: true },
-  { id: "cfg_grok_temporary", key: "grok_temporary", type: "bool", default: true, optional: true },
   { id: "cfg_grok_disable_memory", key: "grok_disable_memory", type: "bool", optional: true },
   { id: "cfg_grok_custom_instruction", key: "grok_custom_instruction", type: "text", optional: true },
   { id: "cfg_grok_image_nsfw", key: "grok_image_nsfw", type: "bool", default: true, optional: true },

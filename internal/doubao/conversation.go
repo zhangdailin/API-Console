@@ -4,26 +4,28 @@ import (
 	"container/list"
 	"context"
 	"errors"
-	"log/slog"
 	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
 )
 
-// conversationFor opens a child of the account's root. Only a named, bound
-// scope can reuse a child; anonymous requests always get a fresh one.
+// conversationFor opens a child only for a named dialog. An empty ID selects
+// the SDK's one-shot message format without touching either conversation cache.
 func (c *Client) conversationFor(ctx context.Context, jar cookieJar) (string, error) {
 	if c.dialogIdentity == nil {
 		return "", errors.New("Doubao conversation identity is not bound")
 	}
 	key := c.dialogIdentity.scope
-	if key == "" || c.acc.ID == 0 {
+	if key == "" {
+		return "", nil
+	}
+	if c.acc.ID == 0 {
 		root, err := c.mainConversation(ctx, jar)
 		if err != nil {
 			return "", err
 		}
-		return c.createScopedConversation(ctx, jar, root, "")
+		return c.createConversation(ctx, jar, root)
 	}
 	if cached := childConversations.get(key, time.Now()); cached != "" {
 		return cached, nil
@@ -36,7 +38,13 @@ func (c *Client) conversationFor(ctx context.Context, jar cookieJar) (string, er
 		if err != nil {
 			return "", err
 		}
-		return c.createScopedConversation(ctx, jar, root, key)
+		// Only creation with a source ID opens a child of the account root.
+		id, err := c.createConversation(ctx, jar, root)
+		if err != nil {
+			return "", err
+		}
+		childConversations.put(key, id, time.Now())
+		return id, nil
 	})
 	if err != nil {
 		return "", err
@@ -45,21 +53,6 @@ func (c *Client) conversationFor(ctx context.Context, jar cookieJar) (string, er
 }
 
 var conversationCreates singleflight.Group
-
-func (c *Client) createScopedConversation(ctx context.Context, jar cookieJar, root, key string) (string, error) {
-	// Creating with a source id opens a *child* conversation. Creating without
-	// one returns the account's root and is idempotent, so it can never isolate
-	// two downstream conversations.
-	id, err := c.createConversation(ctx, jar, root)
-	if err != nil {
-		return "", err
-	}
-	slog.Debug("doubao conversation selected", "account_id", c.acc.ID, "root", root, "conversation", id)
-	if key != "" {
-		childConversations.put(key, id, time.Now())
-	}
-	return id, nil
-}
 
 // mainConversation returns the account's root conversation, creating it once.
 func (c *Client) mainConversation(ctx context.Context, jar cookieJar) (string, error) {

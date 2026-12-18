@@ -165,7 +165,9 @@ func TestInferenceUsesAutomaticDialogIdentityThroughoutProtocol(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			row.conversation = body.Meta.Conversation
 			mu.Lock()
-			testutil.CheckFalse(t, created[row.conversation] != row, "chat identity differs from the creation identity")
+			if row.conversation != "" {
+				testutil.CheckFalse(t, created[row.conversation] != row, "chat identity differs from the creation identity")
+			}
 			chats = append(chats, row)
 			mu.Unlock()
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -186,7 +188,7 @@ func TestInferenceUsesAutomaticDialogIdentityThroughoutProtocol(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(chats) != 6 || len(created) != 5 || chats[0] != chats[1] {
+	if len(chats) != 6 || len(created) != 3 || chats[0] != chats[1] {
 		t.Fatalf("dialog reuse failed: chats=%d created=%d", len(chats), len(created))
 	}
 	for _, index := range []int{2, 3, 4, 5} {
@@ -194,11 +196,63 @@ func TestInferenceUsesAutomaticDialogIdentityThroughoutProtocol(t *testing.T) {
 			t.Fatal("independent dialog reused an upstream identity or conversation")
 		}
 	}
-	if chats[4].device == chats[5].device || chats[4].conversation == chats[5].conversation {
-		t.Fatal("anonymous requests reused each other's dialog")
+	if chats[4].device == chats[5].device || chats[4].conversation != "" || chats[5].conversation != "" {
+		t.Fatal("anonymous requests shared an identity or used a stored conversation")
 	}
 	after, _ := s.GetAccount(t.Context(), acc.ID)
 	testutil.True(t, reflect.DeepEqual(before, after), "automatic identity selection modified stored credentials, verdicts or account settings")
+}
+
+func TestTemporaryChatOnlySendsCompletionAndNeverFallsBackToHistory(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chat/completion" || r.Referer() != "http://"+r.Host+"/chat/" {
+			t.Errorf("unexpected temporary chat request: %s, referer %s", r.URL.Path, r.Referer())
+			http.Error(w, "unexpected route", http.StatusBadRequest)
+			return
+		}
+		var body struct {
+			Meta     map[string]any  `json:"client_meta"`
+			Option   map[string]any  `json:"option"`
+			Ext      map[string]any  `json:"ext"`
+			Messages json.RawMessage `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		if body.Meta["conversation_id"] != "" || body.Meta["local_conversation_id"] != nil ||
+			body.Option["need_create_conversation"] != false || body.Option["message_storage_type"] != float64(1) ||
+			body.Option["conversation_init_option"] != nil || body.Option["conversation_init_ext"] != nil || body.Ext["conversation_init_option"] != nil {
+			t.Error("temporary chat requested a stored conversation")
+		}
+		if !strings.Contains(string(body.Messages), "earlier answer") || !strings.Contains(string(body.Messages), "next question") {
+			t.Error("temporary chat lost client-supplied history")
+		}
+		if calls.Add(1) == 2 {
+			http.Error(w, `{"code":710020202}`, http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, "event: CHUNK_DELTA\ndata: {\"text\":\"OK\"}\n\nevent: SSE_REPLY_END\ndata: {\"end_type\":3}\n\n")
+	}))
+	defer server.Close()
+	client := NewFromAccount(sessionTestAccount(), &config.Config{DoubaoBaseURL: server.URL, DoubaoRequestGapMS: 1})
+	req := upstream.UpstreamRequest{Model: "doubao", ConversationID: "  ", Messages: []prompt.Message{
+		{Role: "assistant", Content: prompt.MessageContent{Text: "earlier answer"}},
+		{Role: "user", Content: prompt.MessageContent{Text: "next question"}},
+	}}
+	var events []string
+	err := client.SendRequestWithPayload(t.Context(), req, func(m upstream.SSEMessage) {
+		events = append(events, m.Type)
+	}, nil)
+	testutil.NoError(t, err)
+	if !reflect.DeepEqual(events, []string{"model.text-delta", "model.finish"}) {
+		t.Fatalf("unexpected stream events: %v", events)
+	}
+	err = client.SendRequestWithPayload(t.Context(), req, nil, nil)
+	if !errors.Is(err, errInvalidChatParameters) || calls.Load() != 2 {
+		t.Fatalf("refused temporary turn was replayed or misclassified: %v, calls=%d", err, calls.Load())
+	}
 }
 
 func TestConversationChallengeKeepsRefusedDeviceAndAccountGeneration(t *testing.T) {

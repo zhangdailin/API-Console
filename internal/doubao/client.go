@@ -394,7 +394,10 @@ func (c *Client) sendRequestWithPayload(ctx context.Context, req upstream.Upstre
 	if err := waitTurn(ctx, c.acc.ID, c.cfg); err != nil {
 		return err
 	}
-	localID := fmt.Sprintf("local_%d", time.Now().UnixMilli())
+	var localID string
+	if conversationID != "" {
+		localID = fmt.Sprintf("local_%d", time.Now().UnixMilli())
+	}
 	body, err := chatBodyWithAttachments(conversationID, localID, promptText, model, attachments)
 	if err != nil {
 		return err
@@ -479,59 +482,67 @@ func chatBodyWithAttachments(conversationID, localID, text string, model Model, 
 	if extra == nil {
 		extra = map[string]string{}
 	}
-	body := map[string]any{
-		"client_meta": map[string]any{
-			"local_conversation_id": localID, "conversation_id": conversationID,
-			"bot_id": botID, "last_section_id": "", "last_message_index": nil,
-			"local_permissions": []map[string]any{
-				{"permission_name": "ACCESS_COARSE_LOCATION", "status": 3},
-				{"permission_name": "ACCESS_FINE_LOCATION", "status": 3},
-				{"permission_name": "ACCESS_BACKGROUND_LOCATION", "status": 3},
-			},
-		},
-		"messages": append(attachmentMessages(attachments), textMessage(text)),
-		"option": map[string]any{
-			// The web client sends a fixed envelope; omitting the no-op fields
-			// makes the request look hand-built. Attachment turns are the most
-			// sensitive: the parser only reads an image when the surrounding
-			// option block matches what the page sends.
-			"send_message_scene": "", "create_time_ms": now, "collect_id": "",
-			"is_audio": false, "answer_with_suggest": false, "agent_mode": model.AgentMode,
-			"tts_switch": false, "need_deep_think": model.DeepThink, "click_clear_context": false,
-			"from_suggest": false, "is_regen": false, "is_replace": false,
-			"is_from_click_option": false, "is_from_click_softlink": false,
-			"disable_sse_cache": false, "select_text_action": "", "is_select_text": false,
-			"resend_for_regen": false, "scene_type": 0, "unique_key": util.RandomUUID(), "start_seq": 0,
-			"need_create_conversation": false,
-			"conversation_init_option": map[string]bool{"need_ack_conversation": true},
-			"conversation_init_ext":    map[string]any{"model_item_key": model.ModelItemKey, "reasoning_effort": effort, "mode_id": model.ModeID},
-			"regen_query_id":           []any{}, "edit_query_id": []any{}, "regen_instruction": "",
-			"no_replace_for_regen": false, "message_from": 0,
-			"shared_app_name": "", "shared_app_id": "",
-			"sse_recv_event_options":    map[string]bool{"support_chunk_delta": true},
-			"support_lazy_fetch_stream": true,
-			"is_ai_playground":          false, "is_old_user": true,
-			"general_task_param":   map[string]bool{"server_do_compare": true},
-			"recovery_option":      map[string]any{"is_recovery": false, "req_create_time_sec": now / 1000, "append_sse_event_scene": 0},
-			"message_storage_type": 0, "related_deleted_message_ids": map[string]any{},
-			"connector_info_list": []any{},
-			"model_config":        map[string]any{"model_item_key": model.ModelItemKey, "model_extra_params": extra, "reasoning_effort": model.ReasoningEffort},
-			"aggregate_params": map[string]string{
-				"mention_skill_list": "[]", "mention_plugin_list": "[]", "mention_ext": "[{}]",
-				"conversation_mode": model.ConversationMode, "mode_id": model.ModeID,
-				"model_item_key": model.ModelItemKey, "agent_mode": agent,
-				"reasoning_effort": effort, "provider_id": extra["provider_id"],
-			},
-			"conversation_mode": atoi(model.ConversationMode),
-		},
-		"user_context": []any{},
-		"ext": map[string]string{
-			"agent_mode": agent, "use_deep_think": strconv.Itoa(model.DeepThink), "sub_conv_firstmet_type": "1",
-			"general_task_param": `{"server_do_compare":true}`, "collection_id": "", "is_finish": "1",
-			"conversation_init_option": `{"need_ack_conversation":true}`, "commerce_credit_config_enable": "0",
+	meta := map[string]any{
+		"conversation_id": conversationID,
+		"bot_id":          botID, "last_section_id": "", "last_message_index": nil,
+		"local_permissions": []map[string]any{
+			{"permission_name": "ACCESS_COARSE_LOCATION", "status": 3},
+			{"permission_name": "ACCESS_FINE_LOCATION", "status": 3},
+			{"permission_name": "ACCESS_BACKGROUND_LOCATION", "status": 3},
 		},
 	}
-	return json.Marshal(body)
+	option := map[string]any{
+		// The web client sends a fixed envelope; omitting the no-op fields
+		// makes the request look hand-built. Attachment turns are the most
+		// sensitive: the parser only reads an image when the surrounding
+		// option block matches what the page sends.
+		"send_message_scene": "", "create_time_ms": now, "collect_id": "",
+		"is_audio": false, "answer_with_suggest": false, "agent_mode": model.AgentMode,
+		"tts_switch": false, "need_deep_think": model.DeepThink, "click_clear_context": false,
+		"from_suggest": false, "is_regen": false, "is_replace": false,
+		"is_from_click_option": false, "is_from_click_softlink": false,
+		"disable_sse_cache": false, "select_text_action": "", "is_select_text": false,
+		"resend_for_regen": false, "scene_type": 0, "unique_key": util.RandomUUID(), "start_seq": 0,
+		"need_create_conversation": false,
+		"regen_query_id":           []any{}, "edit_query_id": []any{}, "regen_instruction": "",
+		"no_replace_for_regen": false, "message_from": 0,
+		"shared_app_name": "", "shared_app_id": "",
+		"sse_recv_event_options":    map[string]bool{"support_chunk_delta": true},
+		"support_lazy_fetch_stream": true,
+		"is_ai_playground":          false, "is_old_user": true,
+		"general_task_param":   map[string]bool{"server_do_compare": true},
+		"recovery_option":      map[string]any{"is_recovery": false, "req_create_time_sec": now / 1000, "append_sse_event_scene": 0},
+		"message_storage_type": 0, "related_deleted_message_ids": map[string]any{},
+		"connector_info_list": []any{},
+		"model_config":        map[string]any{"model_item_key": model.ModelItemKey, "model_extra_params": extra, "reasoning_effort": model.ReasoningEffort},
+		"aggregate_params": map[string]string{
+			"mention_skill_list": "[]", "mention_plugin_list": "[]", "mention_ext": "[{}]",
+			"conversation_mode": model.ConversationMode, "mode_id": model.ModeID,
+			"model_item_key": model.ModelItemKey, "agent_mode": agent,
+			"reasoning_effort": effort, "provider_id": extra["provider_id"],
+		},
+		"conversation_mode": atoi(model.ConversationMode),
+	}
+	ext := map[string]string{
+		"agent_mode": agent, "use_deep_think": strconv.Itoa(model.DeepThink),
+		"general_task_param": `{"server_do_compare":true}`, "collection_id": "", "is_finish": "1",
+		"commerce_credit_config_enable": "0",
+	}
+	if conversationID == "" {
+		// In once mode, a local conversation ID would request creation.
+		// TOOL_MESSAGE is the SDK storage type, independent of API tool calls.
+		option["message_storage_type"] = 1
+	} else {
+		meta["local_conversation_id"] = localID
+		option["conversation_init_option"] = map[string]bool{"need_ack_conversation": true}
+		option["conversation_init_ext"] = map[string]any{"model_item_key": model.ModelItemKey, "reasoning_effort": effort, "mode_id": model.ModeID}
+		ext["conversation_init_option"] = `{"need_ack_conversation":true}`
+		ext["sub_conv_firstmet_type"] = "1"
+	}
+	return json.Marshal(map[string]any{
+		"client_meta": meta, "option": option, "ext": ext, "user_context": []any{},
+		"messages": append(attachmentMessages(attachments), textMessage(text)),
+	})
 }
 
 func textMessage(text string) map[string]any {

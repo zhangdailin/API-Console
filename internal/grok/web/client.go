@@ -76,9 +76,7 @@ func (c *Client) chatPayload(spec ModelSpec, text string, noMemory bool, imageCo
 	if cnt <= 0 {
 		cnt = 2
 	}
-	temporary := true
 	if c != nil && c.cfg != nil {
-		temporary = c.cfg.GrokChatTemporary()
 		noMemory = c.cfg.GrokChatDisableMemory(noMemory)
 	}
 	includeModelFields := spec.IsImage || spec.IsVideo
@@ -94,7 +92,7 @@ func (c *Client) chatPayload(spec ModelSpec, text string, noMemory bool, imageCo
 	payload := map[string]any{
 		"collectionIds":               []string{},
 		"disabledConnectorIds":        []string{},
-		"temporary":                   temporary,
+		"temporary":                   true,
 		"message":                     text,
 		"fileAttachments":             []string{},
 		"imageAttachments":            []string{},
@@ -314,7 +312,7 @@ func (c *Client) createAppChatCanvas(ctx context.Context, token string) (string,
 func (c *Client) createAppChatConversation(ctx context.Context, token, referer string) (string, error) {
 	body, err := json.Marshal(map[string]any{
 		"systemPromptName": "",
-		"temporary":        false,
+		"temporary":        true,
 	})
 	if err != nil {
 		return "", err

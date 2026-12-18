@@ -54,6 +54,7 @@ func buildVideoCreatePayload(spec ModelSpec, text string, attachmentInputs []Att
 	}
 	prompt := strings.TrimSpace(text)
 	payload := map[string]any{
+		"temporary":            true,
 		"modelName":            util.FirstNonEmpty(strings.TrimSpace(spec.UpstreamModel), "imagine-video-gen"),
 		"message":              prompt + " --mode=custom",
 		"enableImageStreaming": true,

@@ -69,13 +69,10 @@ func TestDoubaoRefreshPublishesAndRoutesAccountMenu(t *testing.T) {
 				{"item_id":10001,"model_item_key":%q,"name":%q,"conversation_mode_list":["office"],"reasoning_effort_config":{"default_level":3},"model_extra_params":{"provider_id":"example","memory_profile":"300k_230"}},
 				{"item_id":10001,"model_item_key":"locked","name":"Locked","conversation_mode_list":["office"],"subscribe_config":{"need_upgrade":true},"reasoning_effort_config":{"default_level":3}}
 				]}}]}}}}`, key, name)
-		case "/im/conversation/create":
-			_, _ = io.WriteString(w, `{"status_code":0,"downlink_body":{"create_conv_downlink_body":{"conversation_info":{"conversation_id":"101"}}}}`)
 		case "/chat/completion":
 			var req struct {
 				Option struct {
 					AgentMode int               `json:"agent_mode"`
-					Init      map[string]string `json:"conversation_init_ext"`
 					Aggregate map[string]string `json:"aggregate_params"`
 					Config    struct {
 						Key   string            `json:"model_item_key"`
@@ -87,7 +84,7 @@ func TestDoubaoRefreshPublishesAndRoutesAccountMenu(t *testing.T) {
 			err := json.NewDecoder(r.Body).Decode(&req)
 			o := req.Option
 			if err != nil || cookie.Value != "a" || o.AgentMode != 1 || o.Aggregate["conversation_mode"] != "2" ||
-				o.Init["mode_id"] != "3" || o.Init["model_item_key"] != "5101" || o.Config.Key != "5101" ||
+				o.Aggregate["mode_id"] != "3" || o.Aggregate["model_item_key"] != "5101" || o.Config.Key != "5101" ||
 				o.Config.Think != 3 || o.Config.Extra["memory_profile"] != "300k_230" || o.Aggregate["provider_id"] != "example" {
 				t.Errorf("chat did not use the saved Office route: %+v, error=%v", o, err)
 				w.WriteHeader(http.StatusBadRequest)

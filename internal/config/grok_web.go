@@ -35,12 +35,6 @@ func (c *Config) GrokWebUserAgentOrDefault() string {
 	return DefaultGrokWebUserAgent
 }
 
-// GrokChatTemporary reports whether Web conversations are created as
-// temporary (not kept in the account's grok.com history). Default on.
-func (c *Config) GrokChatTemporary() bool {
-	return c == nil || c.GrokTemporary == nil || *c.GrokTemporary
-}
-
 func (c *Config) GrokChatDisableMemory(defaultValue bool) bool {
 	if c == nil || c.GrokDisableMemory == nil {
 		return defaultValue
