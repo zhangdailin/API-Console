@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-ARG GO_VERSION=1.26.11
+ARG GO_VERSION=1.26.12
 FROM golang:${GO_VERSION}-alpine AS build
 
 WORKDIR /src
