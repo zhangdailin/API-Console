@@ -1,11 +1,22 @@
 package modelpolicy
 
 import (
+	"slices"
+	"strings"
+
 	"orchids-api/internal/accountpolicy"
 	"orchids-api/internal/modelcatalog"
 	"orchids-api/internal/store"
-	"strings"
 )
+
+// GrokBuildDefaultEffort applies the gateway preference to a normalized
+// account or aggregate profile without changing the stored upstream observation.
+func GrokBuildDefaultEffort(profile modelcatalog.Profile) string {
+	if strings.EqualFold(profile.ModelID, "grok-4.7") && slices.Contains(profile.ReasoningEfforts, "medium") {
+		return "medium"
+	}
+	return profile.DefaultReasoningEffort
+}
 
 // GrokAccountCatalog prefers upstream profiles over the legacy identifier projection.
 func GrokAccountCatalog(acc *store.Account) []modelcatalog.Profile {
@@ -47,7 +58,11 @@ func GrokModelProfiles(model *store.Model, accounts []*store.Account) []modelcat
 			}
 		}
 	}
-	return modelcatalog.Aggregate(catalogs...)
+	profiles := modelcatalog.Aggregate(catalogs...)
+	for i, profile := range profiles {
+		profiles[i].DefaultReasoningEffort = GrokBuildDefaultEffort(profile)
+	}
+	return profiles
 }
 
 // grokWebModelProfiles answers entitlement for a Grok Web route. grok.com has

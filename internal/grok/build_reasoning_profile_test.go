@@ -26,7 +26,8 @@ func TestBuildChatAppliesSelectedAccountReasoningProfile(t *testing.T) {
 	}{
 		{"explicit none uses lowest supported effort", "none", "low", http.StatusOK},
 		{"unsupported effort", "ultra", "", http.StatusBadRequest},
-		{"catalog default", "", "high", http.StatusOK},
+		{"gateway default", "", "medium", http.StatusOK},
+		{"explicit high", "high", "high", http.StatusOK},
 		{"explicit low", "low", "low", http.StatusOK},
 		{"max alias", "max", "xhigh", http.StatusOK},
 	} {
@@ -67,12 +68,14 @@ func TestBuildChatAppliesSelectedAccountReasoningProfile(t *testing.T) {
 	}
 }
 
-func TestBuildPayloadForAccountUsesCatalogDefaultAndValidation(t *testing.T) {
+func TestBuildPayloadForAccountUsesGatewayDefaultAndValidation(t *testing.T) {
 	acc := &store.Account{GrokModelCatalog: []modelcatalog.Profile{{ModelID: "grok-4.7", ReasoningEfforts: []string{"xhigh", "high", "medium", "low"}, DefaultReasoningEffort: "high", SupportsReasoningEffort: true}}}
 	payload, err := buildPayloadForAccount(map[string]any{"reasoning": map[string]any{"summary": "auto"}}, acc, "grok-4.7")
 	testutil.NoError(t, err)
 	reasoning := payload["reasoning"].(map[string]any)
-	testutil.Equal(t, reasoning["effort"], "high")
+	testutil.Equal(t, reasoning["effort"], "medium")
+	testutil.Equal(t, reasoning["summary"], "auto")
+	testutil.Equal(t, acc.GrokModelCatalog[0].DefaultReasoningEffort, "high")
 	payload, err = buildPayloadForAccount(map[string]any{"reasoning": map[string]any{"effort": "none"}}, acc, "grok-4.7")
 	testutil.Falsef(t, err != nil || payload["reasoning"].(map[string]any)["effort"] != "low", "none compatibility payload=%v err=%v", payload, err)
 	_, err = buildPayloadForAccount(map[string]any{"reasoning": map[string]any{"effort": "ultra"}}, acc, "grok-4.7")
@@ -81,6 +84,18 @@ func TestBuildPayloadForAccountUsesCatalogDefaultAndValidation(t *testing.T) {
 	payload, err = buildPayloadForAccount(map[string]any{"reasoning": map[string]any{"effort": "max"}}, acc, "grok-4.7")
 	testutil.NoError(t, err)
 	testutil.Equal(t, payload["reasoning"].(map[string]any)["effort"], "xhigh")
+}
+
+func TestBuildDefaultEffortRespectsModelAndAccountMenu(t *testing.T) {
+	for _, profile := range []modelcatalog.Profile{
+		{ModelID: "grok-4.7", ReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: "high"},
+		{ModelID: "grok-4.6", ReasoningEfforts: []string{"medium", "high"}, DefaultReasoningEffort: "high"},
+	} {
+		acc := &store.Account{GrokModelCatalog: []modelcatalog.Profile{profile}}
+		payload, err := buildPayloadForAccount(map[string]any{}, acc, profile.ModelID)
+		testutil.NoError(t, err)
+		testutil.Equal(t, payload["reasoning"].(map[string]any)["effort"], "high")
+	}
 }
 
 func TestBuildPayloadForAccountDoesNotMutateImmutableSource(t *testing.T) {

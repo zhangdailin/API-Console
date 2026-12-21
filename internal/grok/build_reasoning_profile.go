@@ -7,6 +7,7 @@ import (
 
 	"orchids-api/internal/chatwire"
 	"orchids-api/internal/modelcatalog"
+	"orchids-api/internal/modelpolicy"
 	"orchids-api/internal/store"
 )
 
@@ -55,10 +56,9 @@ func buildPayloadForAccount(immutable map[string]any, acc *store.Account, upstre
 			if reasoning == nil {
 				reasoning = map[string]any{}
 			}
-			if profile.DefaultReasoningEffort != "" {
-				reasoning["effort"] = profile.DefaultReasoningEffort
+			if effort := modelpolicy.GrokBuildDefaultEffort(profile); effort != "" {
+				reasoning["effort"] = effort
 			}
-
 			payload["reasoning"] = reasoning
 		}
 		return payload, nil

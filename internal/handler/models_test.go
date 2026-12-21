@@ -82,6 +82,21 @@ func TestPublicModelsPublishExternalIDs(t *testing.T) {
 	testutil.Equal(t, seen["grok-4.6"], 1)
 }
 
+func TestHandleModelsPublishesGrok47GatewayDefault(t *testing.T) {
+	h, s, _ := setupModelValidationHandler(t)
+	publishModel(t, s, &store.Model{Channel: "Grok", ModelID: "grok-4.7", Provider: "build", UpstreamModel: "grok-4.7"})
+	acc := &store.Account{AccountType: "grok", Enabled: true, GrokProvider: "build", CredentialType: "oauth", OAuthAccessToken: "test",
+		GrokModelCatalog: []modelcatalog.Profile{{ModelID: "GROK-4.7", ReasoningEfforts: []string{"high", "medium", "low"}, DefaultReasoningEffort: "high"}}}
+	testutil.NoError(t, s.CreateAccount(t.Context(), acc))
+	rec := httptest.NewRecorder()
+	h.HandleModels(rec, httptest.NewRequest(http.MethodGet, "/grok/v1/models", nil))
+	var payload PublicModelsListResponse
+	testutil.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	testutil.Equal(t, len(payload.Data), 1)
+	testutil.Equal(t, payload.Data[0].DefaultReasoningEffort, "medium")
+	testutil.Equal(t, strings.Join(payload.Data[0].ReasoningEfforts, ","), "high,medium,low")
+}
+
 func TestHandleModelsPublishesConservativeEnabledBuildProfile(t *testing.T) {
 	h, s, _ := setupModelValidationHandler(t)
 	publishModel(t, s, &store.Model{Channel: "Grok", ModelID: "grok-4.6", Provider: "build", UpstreamModel: "grok-4.6"})
