@@ -12,8 +12,8 @@ import (
 // GrokBuildDefaultEffort applies the gateway preference to a normalized
 // account or aggregate profile without changing the stored upstream observation.
 func GrokBuildDefaultEffort(profile modelcatalog.Profile) string {
-	if strings.EqualFold(profile.ModelID, "grok-4.7") && slices.Contains(profile.ReasoningEfforts, "medium") {
-		return "medium"
+	if strings.EqualFold(profile.ModelID, "grok-4.7") && slices.Contains(profile.ReasoningEfforts, "low") {
+		return "low"
 	}
 	return profile.DefaultReasoningEffort
 }

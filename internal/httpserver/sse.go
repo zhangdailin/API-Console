@@ -70,7 +70,8 @@ func RequireAPIKeyModel(w http.ResponseWriter, r *http.Request, model string) bo
 // response flusher (possibly nil).
 func StreamResponseHeaders(w http.ResponseWriter) http.Flusher {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
+	// Proxy compression can hold small deltas even after an explicit flush.
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	// Without this a reverse proxy (nginx defaults to proxy_buffering on) holds
 	// the frames until the response ends, which silently defeats streaming.
 	w.Header().Set("X-Accel-Buffering", "no")

@@ -26,7 +26,8 @@ func TestBuildChatAppliesSelectedAccountReasoningProfile(t *testing.T) {
 	}{
 		{"explicit none uses lowest supported effort", "none", "low", http.StatusOK},
 		{"unsupported effort", "ultra", "", http.StatusBadRequest},
-		{"gateway default", "", "medium", http.StatusOK},
+		{"gateway default", "", "low", http.StatusOK},
+		{"explicit medium", "medium", "medium", http.StatusOK},
 		{"explicit high", "high", "high", http.StatusOK},
 		{"explicit low", "low", "low", http.StatusOK},
 		{"max alias", "max", "xhigh", http.StatusOK},
@@ -73,7 +74,7 @@ func TestBuildPayloadForAccountUsesGatewayDefaultAndValidation(t *testing.T) {
 	payload, err := buildPayloadForAccount(map[string]any{"reasoning": map[string]any{"summary": "auto"}}, acc, "grok-4.7")
 	testutil.NoError(t, err)
 	reasoning := payload["reasoning"].(map[string]any)
-	testutil.Equal(t, reasoning["effort"], "medium")
+	testutil.Equal(t, reasoning["effort"], "low")
 	testutil.Equal(t, reasoning["summary"], "auto")
 	testutil.Equal(t, acc.GrokModelCatalog[0].DefaultReasoningEffort, "high")
 	payload, err = buildPayloadForAccount(map[string]any{"reasoning": map[string]any{"effort": "none"}}, acc, "grok-4.7")
@@ -88,8 +89,8 @@ func TestBuildPayloadForAccountUsesGatewayDefaultAndValidation(t *testing.T) {
 
 func TestBuildDefaultEffortRespectsModelAndAccountMenu(t *testing.T) {
 	for _, profile := range []modelcatalog.Profile{
-		{ModelID: "grok-4.7", ReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: "high"},
-		{ModelID: "grok-4.6", ReasoningEfforts: []string{"medium", "high"}, DefaultReasoningEffort: "high"},
+		{ModelID: "grok-4.7", ReasoningEfforts: []string{"medium", "high"}, DefaultReasoningEffort: "high"},
+		{ModelID: "grok-4.6", ReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: "high"},
 	} {
 		acc := &store.Account{GrokModelCatalog: []modelcatalog.Profile{profile}}
 		payload, err := buildPayloadForAccount(map[string]any{}, acc, profile.ModelID)

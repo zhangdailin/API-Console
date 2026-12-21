@@ -93,7 +93,7 @@ func TestHandleModelsPublishesGrok47GatewayDefault(t *testing.T) {
 	var payload PublicModelsListResponse
 	testutil.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
 	testutil.Equal(t, len(payload.Data), 1)
-	testutil.Equal(t, payload.Data[0].DefaultReasoningEffort, "medium")
+	testutil.Equal(t, payload.Data[0].DefaultReasoningEffort, "low")
 	testutil.Equal(t, strings.Join(payload.Data[0].ReasoningEfforts, ","), "high,medium,low")
 }
 

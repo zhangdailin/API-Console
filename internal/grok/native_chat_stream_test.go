@@ -1,15 +1,60 @@
 package grok
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"net/http/httptest"
-	"orchids-api/internal/chatwire"
-	"orchids-api/internal/responses"
-	"orchids-api/internal/testutil"
 	"strings"
 	"testing"
+	"time"
+
+	"orchids-api/internal/chatwire"
+	"orchids-api/internal/httpserver"
+	"orchids-api/internal/middleware"
+	"orchids-api/internal/responses"
+	"orchids-api/internal/testutil"
 )
+
+func TestBuildChatDeliversContentBeforeUpstreamCompletion(t *testing.T) {
+	body, upstream := io.Pipe()
+	serve := middleware.CoalesceStreamFlush(func() time.Duration { return 2 * time.Millisecond })
+	server := httptest.NewServer(serve(func(w http.ResponseWriter, r *http.Request) {
+		defer body.Close()
+		out := httpserver.NewSSEKeepalive(w, httpserver.SSEKeepaliveInterval, func() { _ = body.Close() })
+		defer out.Close()
+		(&Handler{}).streamBuildChat(out, &chatwire.Request{Model: "grok-4.7"}, body)
+	}))
+	defer server.Close()
+	defer upstream.Close()
+	client := server.Client()
+	client.Timeout = 5 * time.Second
+	go func() {
+		_, _ = io.WriteString(upstream, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"first\"}\n\n")
+	}()
+	resp, err := client.Get(server.URL)
+	testutil.NoError(t, err)
+	defer resp.Body.Close()
+	testutil.MustContain(t, resp.Header.Get("Cache-Control"), "no-transform")
+
+	// Withhold the terminal event until the first text reaches a real HTTP reader.
+	reader := bufio.NewReader(resp.Body)
+	for {
+		line, err := reader.ReadString('\n')
+		testutil.NoError(t, err)
+		if strings.Contains(line, `"content":"first"`) {
+			break
+		}
+	}
+	_, err = io.WriteString(upstream, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n")
+	testutil.NoError(t, err)
+	upstream.Close()
+	tail, err := io.ReadAll(reader)
+	testutil.NoError(t, err)
+	testutil.MustContainAll(t, string(tail), `"finish_reason":"stop"`, "data: [DONE]")
+}
 
 func TestStreamBuildChatSeparatesReasoningFromContent(t *testing.T) {
 	recorder := httptest.NewRecorder()
