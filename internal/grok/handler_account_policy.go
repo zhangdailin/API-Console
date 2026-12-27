@@ -93,6 +93,9 @@ func markAllGrokAccountStatuses(err error) bool {
 }
 
 func shouldSwitchGrokAccount(err error) bool {
+	if errors.Is(err, errQualityExhausted) || errors.Is(err, errQualityEmpty) {
+		return false
+	}
 	if err == nil {
 		return false
 	}

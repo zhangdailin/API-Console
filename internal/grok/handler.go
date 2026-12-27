@@ -16,6 +16,7 @@ import (
 )
 
 type Handler struct {
+	quality     buildQuality
 	base        *grokbase.AccountTracker
 	runtimeMu   sync.RWMutex
 	cfg         *config.Config
@@ -46,6 +47,7 @@ type Handler struct {
 }
 
 type chatAccountSession struct {
+	quality qualityTiming
 	acc     *store.Account
 	token   string
 	release func()
@@ -60,6 +62,7 @@ func NewHandler(cfg *config.Config, lb *loadbalancer.LoadBalancer) *Handler {
 		}
 	}
 	h := &Handler{
+		quality:     newBuildQuality(),
 		base:        grokbase.NewAccountTracker(lb),
 		cfg:         cfg,
 		lb:          lb,

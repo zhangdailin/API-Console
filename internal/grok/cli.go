@@ -437,7 +437,11 @@ func (c *CLIClient) request(ctx context.Context, acc *store.Account, method, end
 		if err != nil {
 			return nil, err
 		}
-		response, err := c.httpClient.Do(req)
+		client := c.httpClient
+		if selected, ok := ctx.Value(qualityClientKey{}).(*http.Client); ok {
+			client = selected
+		}
+		response, err := client.Do(req)
 		attemptErr := err
 		if err == nil && response.StatusCode >= 400 {
 			attemptErr = fmt.Errorf("upstream HTTP status %d", response.StatusCode)

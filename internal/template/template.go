@@ -13,13 +13,14 @@ import (
 )
 
 var pageTemplatesByTab = map[string]string{
-	"ops":        "page-ops",
-	"logs":       "page-logs",
-	"alerts":     "page-alerts",
-	"models":     "page-models",
-	"keys":       "page-config",
-	"accounts":   "page-accounts",
-	"grok-tools": "page-grok-tools",
+	"ops":          "page-ops",
+	"logs":         "page-logs",
+	"alerts":       "page-alerts",
+	"models":       "page-models",
+	"keys":         "page-config",
+	"accounts":     "page-accounts",
+	"grok-tools":   "page-grok-tools",
+	"grok-quality": "page-grok-quality",
 }
 
 // Renderer handles template rendering

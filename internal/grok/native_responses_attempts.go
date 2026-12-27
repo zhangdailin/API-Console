@@ -40,6 +40,7 @@ func (h *Handler) serveNativeResponses(w http.ResponseWriter, r *http.Request, s
 	}
 	remaining, physical := grokbase.AccountSwitchBudget(h.configSnapshot()), 0
 	canCall := func() bool { return remaining > 0 && attempts.Remaining() > 0 }
+	var qualityCtx *http.Client
 	var req *chatwire.Request
 	oneCall := func(stage string) (*http.Response, error) {
 		if ctx.Err() != nil {
@@ -51,7 +52,7 @@ func (h *Handler) serveNativeResponses(w http.ResponseWriter, r *http.Request, s
 		remaining--
 		physical++
 		started := time.Now()
-		response, failure := h.buildClient().doResponsesAt(grokbase.WithReasoningDiagnostics(ctx, payload), sess.acc, path, payload)
+		response, failure := h.buildClient().doResponsesAt(withQualityClient(grokbase.WithReasoningDiagnostics(ctx, payload), qualityCtx), sess.acc, path, payload)
 		if stage != "" {
 			h.auditAttemptDiagnostic(ctx, grokbase.Attempt{Account: sess.acc, Provider: ProviderBuild, Number: physical, Started: started, Err: failure, Stage: stage, Response: response})
 		}
@@ -97,6 +98,10 @@ func (h *Handler) serveNativeResponses(w http.ResponseWriter, r *http.Request, s
 	if continuation {
 		limit = 1
 	}
+	if path == "/responses" {
+		request = h.qualityRequest(ctx, sess, payload, request, openNext, canCall, !replayUnsafe && !continuation, &qualityCtx)
+	}
+
 	resp, failure := h.retryWithAccountSwitch(ctx, sess, 1500*time.Millisecond, request, openNext, nil, limit, allowSwitch)
 	if failure != nil {
 		result.Err = failure
@@ -136,6 +141,7 @@ func (h *Handler) serveNativeResponses(w http.ResponseWriter, r *http.Request, s
 		}
 		responseID, captured, result = copyNativeResponse(delivery, resp.Body, resp.Header.Get("Content-Type"), spec.ID, namespaces, resp.StatusCode, commit)
 	}()
+	h.scoreQualitySpeed(ctx, sess, result)
 	h.auditChatOutcome(ctx, sess.acc, req, result)
 	return
 }

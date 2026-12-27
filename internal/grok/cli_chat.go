@@ -61,7 +61,11 @@ func (h *Handler) openCLIAccountSessionByID(ctx context.Context, accountID int64
 	if err != nil {
 		return nil, fmt.Errorf("stored response account is unavailable: %w", err)
 	}
-	if acc == nil || !acc.Enabled || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) || !h.routeAllowsAccount(ctx, modelID, acc.ID) || !requestModel.Allows(ctx, acc) || accountpolicy.AccountHeld(acc, time.Now()) || !h.accountCapacityAvailable(acc) {
+	holds, err := h.qualityHolds(ctx, []int64{accountID})
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil || time.Now().Before(holds[accountID].Until) || !acc.Enabled || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) || !h.routeAllowsAccount(ctx, modelID, acc.ID) || !requestModel.Allows(ctx, acc) || accountpolicy.AccountHeld(acc, time.Now()) || !h.accountCapacityAvailable(acc) {
 		return nil, fmt.Errorf("stored response account is unavailable")
 	}
 	token := strings.TrimSpace(acc.OAuthAccessToken)
@@ -99,13 +103,21 @@ func (h *Handler) openCLIAccountSession(ctx context.Context, excludeIDs []int64,
 		}
 	}
 	snapshot := &ratelimit.Snapshot{}
+	var holds map[int64]store.GrokQualityState
 	prepare := func(accounts []*store.Account) error {
 		var queries []ratelimit.Query
+		ids := make([]int64, 0, len(accounts))
 		for _, acc := range accounts {
 			if acc == nil || slices.Contains(excludeIDs, acc.ID) || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) || !requestModel.Allows(ctx, acc) {
 				continue
 			}
+			ids = append(ids, acc.ID)
 			queries = append(queries, cooldownQueries(ctx, acc, modelID)...)
+		}
+		var err error
+		holds, err = h.qualityHolds(ctx, ids)
+		if err != nil {
+			return err
 		}
 		return snapshot.Prepare(ctx, queries)
 	}
@@ -115,7 +127,7 @@ func (h *Handler) openCLIAccountSession(ctx context.Context, excludeIDs []int64,
 		// generic reason here: grok holds a model for its own windows (a free-usage
 		// window, an inference cap), and naming those as "the plan does not cover
 		// the model" would describe them worse than the existing wording does.
-		if acc == nil || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) {
+		if acc == nil || time.Now().Before(holds[acc.ID].Until) || !accountpolicy.IsGrokAccount(acc) || !AccountSupportsModel(acc, modelID) {
 			return loadbalancer.ErrAccountNotEligible
 		}
 		if !requestModel.Allows(ctx, acc) || !h.routeAllowsAccount(ctx, modelID, acc.ID) {
@@ -149,4 +161,11 @@ func (h *Handler) openCLIAccountSession(ctx context.Context, excludeIDs []int64,
 		token:   token,
 		release: release,
 	}, nil
+}
+
+func (h *Handler) qualityHolds(ctx context.Context, ids []int64) (map[int64]store.GrokQualityState, error) {
+	if h.quality.mode != "retry" || !h.quality.cooldown || h.affinityStore() == nil {
+		return nil, nil
+	}
+	return h.affinityStore().GrokQualityStates(ctx, ids)
 }

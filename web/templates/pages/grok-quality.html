@@ -1,0 +1,8 @@
+{{define "page-grok-quality"}}
+{{template "doc-head.html" .}}{{template "page-styles.html" .}}
+<link rel="stylesheet" href="{{.AdminPath}}/css/grok-quality.css?v={{.AssetVersion}}"></head><body>{{template "sidebar.html" .}}
+<main class="main-content grok-quality-page"><header class="gq-head"><div><span class="gq-eyebrow">Grok Quality Guard</span><h1>Grok 质量守护</h1><p>查看推理异常、输出速度和代理出口状态。探测默认关闭。</p></div><div class="gq-actions"><button class="btn" id="gqRefresh">刷新</button><button class="btn btn-outline" id="gqProbe">探测出口</button></div></header>
+<section class="gq-toolbar"><label>窗口<select id="gqWindow"><option>1h</option><option>6h</option><option selected>24h</option><option>7d</option></select></label><label>账号筛选<input id="gqSearch" placeholder="名称、邮箱或 ID"></label><label>状态<select id="gqStatus"><option value="">全部</option><option value="enabled">启用</option><option value="disabled">停用</option><option value="deleted">已删除</option></select></label><button class="btn btn-outline" id="gqApply">应用</button></section>
+<section id="gqSummary" class="gq-cards"></section><section class="content-card"><div class="gq-section-head"><h2>质量趋势</h2><span id="gqUpdated" class="hint"></span></div><div id="gqSeries" class="gq-series"></div></section>
+<section class="content-card"><div class="gq-section-head"><h2>异常账号</h2></div><div class="table-scroll"><table><thead><tr><th>账号</th><th>状态</th><th>命中</th><th>最高 TPS</th><th>类型</th><th>最近时间</th><th>操作</th></tr></thead><tbody id="gqAccounts"></tbody></table></div></section><section class="content-card"><div class="gq-section-head"><h2>出口状态</h2></div><div id="gqNodes" class="gq-nodes"></div></section></main>
+<script src="{{.AdminPath}}/js/grok-quality.js?v={{.AssetVersion}}"></script></body>{{end}}

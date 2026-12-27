@@ -57,6 +57,7 @@
         <span>模型管理</span>
       </a>
     </li>
+    <li class="sidebar-item"><a href="{{.AdminPath}}/?tab=grok-quality" class="sidebar-link {{if eq .ActiveTab "grok-quality"}}active{{end}}"><span class="nav-glyph">◈</span><span>Grok 质量</span></a></li>
     <li class="sidebar-item">
       <a href="{{.AdminPath}}/?tab=grok-tools" class="sidebar-link {{if eq .ActiveTab "grok-tools"}}active{{end}}" {{if eq .ActiveTab "grok-tools"}}aria-current="page"{{end}}>
         <span class="nav-glyph" aria-hidden="true">

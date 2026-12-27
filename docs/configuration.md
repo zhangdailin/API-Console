@@ -108,6 +108,40 @@ Grok 默认 base 为 `https://cli-chat-proxy.grok.com/v1`，CLI 版本当前默�
 
 ## 8. Grok 请求
 
+**Build quality guard (optional, environment at startup)**
+
+| Environment variable | Behavior |
+|---|---|
+| `GROK_QUALITY_MODE` | `off` (default), `observe` (record only), or `retry` (hold eligible streams and recheck each replacement). |
+| `GROK_QUALITY_MAX_ATTEMPTS` | Default 6 including the first, bounded by available accounts and shared request budgets. |
+| `GROK_QUALITY_ON_EXHAUSTED` | Default `fail_closed`: HTTP 503 with `quality_degraded`. Set `fail_open` to deliver the last available held answer. An empty stream alone never qualifies as a fallback. |
+| `GROK_QUALITY_COOLDOWN=1` | In retry mode, exclude anomalous accounts for 12 hours; empty streams and semantic idle during the hold use 15 minutes and do not count toward disablement. |
+| `GROK_QUALITY_DISABLE=1` | In retry mode, disable on another missing-thinking verdict after the previous hold. Empty streams and speed do not add strikes. Re-enable manually. |
+| `GROK_QUALITY_AUTO_DISABLE=1` | In retry mode, disable immediately on a missing-thinking verdict or a successful stream with abnormal output speed. Default off. |
+| `GROK_QUALITY_ACCOUNT_COOLDOWN`, `GROK_QUALITY_IDLE_COOLDOWN` | Go durations for enabled cooldowns. Defaults: 12h and 15m. |
+| `GROK_QUALITY_SOFT_TPS`, `GROK_QUALITY_HARD_TPS` | Inclusive thresholds, default 500 and 1000. Invalid pairs revert to defaults. |
+| `GROK_QUALITY_SPEED_FAIL_CLOSED=1`, `GROK_QUALITY_MIN_WINDOW` | Classify short windows reaching the soft threshold as buffered bursts (default window 1s). Independent of response exhaustion. |
+| `GROK_QUALITY_PROXIES` | Optional whitespace-separated trusted proxy URLs for Build generation in observe/retry mode. Overrides normal proxy selection for these calls. Use distinct URLs. With no list, the current route is tracked as default. |
+| `GROK_QUALITY_ISOLATE=1` | In retry mode with multiple explicit proxies, quarantine a route after two consecutive anomalies for five minutes, retaining the last available route. Rotation automatically retries the route after expiry. |
+
+Start with only `GROK_QUALITY_MODE=observe`. Inspect session-authenticated `GET /api/grok/quality` for per-account and per-route counts, consecutive anomalies, retry and disable counts, last sample and hold deadlines. Proxy labels are one-based positions, not addresses. Counters and route quarantine are process-local. Redis shares account holds, strike history and disablement across instances. Session-authenticated `POST /api/grok/quality/{id}/clear-cooldown` clears the quality deadline and strike without enabling the account or clearing quota limits. Passive measurements use real requests, with no background model calls.
+
+**Build quality history** — use a signed-in admin session to call `GET /api/grok/quality/history?window=24h&page=1&pageSize=50`. In observe/retry mode, Redis Streams (Redis 6.2+) retain reasoning anomaly attempts and successfully timed output samples for seven days. No request bodies, reasoning text, ciphertext or proxy URLs are stored. A fail-open anomaly is counted once. Empty responses are tracked separately in the live snapshot. History is not backfilled.
+
+| Query | Meaning |
+|---|---|
+| `window` | `1h`, `6h`, `24h` (default), `7d`; UTC buckets of 5 minutes, 20 minutes, 1 hour or 2 hours respectively. |
+| `search`, `status`, `class`, `minHits` | Filter accounts by ID/name/email, enabled/disabled/deleted, soft_tps/hard_tps/buffered_burst/missing_thinking and minimum total hits. |
+| `page`, `pageSize` | One-based; default 50, maximum 100. Results sort by hits, peak TPS and account ID. |
+| `softTPS`, `hardTPS`, `minGenMs`, `failClosed`, `minOutputTokens` | Reclassify saved speed samples without changing live policy. History defaults to 32 output tokens; live scoring uses 8. |
+
+The admin sidebar includes **Grok 质量**. It reads the same history endpoint and shows trend bars, account filters, cooldown reset and configured proxy-slot probes. Probe buttons return a conflict when probe mode is disabled.
+
+The response includes `totals`, `series`, `nodes`, `accounts`, `accountPage`, `events` (latest 80 hits), and `thresholds`. Account filters affect only the account page. Missing reasoning, suspect encryption and reasoning bursts share the missing_thinking class, with the original reason on each event. A request can have multiple attempts. Node labels are proxy slots, not persistent proxy identities; use the same ordering across instances.
+
+The Build stream guard estimates visible tokens as ceil(characters / 4). Eight tokens without reasoning can trigger withholding. It also checks encrypted length, bursts under two seconds and the reasoning share; short replies may match. Plaintext reasoning may release a stream before completion. The 30-second check keeps waiting on heartbeats or empty reasoning stubs until content, cancellation, or semantic idle timeout. Retryable replacement failures consume one candidate each; the last usable held response is retained for fail-open. The attempt log distinguishes quality_hold from quality_retry. Prefix buffering stops at 4 MiB. Successful delivered streams with reported usage, a first token and at least 8 output tokens are scored independently. TPS includes reasoning tokens and uses duration minus time to first token. When reasoning is reported and the tail is shorter than both 1 second and time to first token, the denominator is the full duration. Only safe, uncommitted requests can change accounts: pinned continuations and hosted tools cannot be replayed, and compaction bypasses the guard. Each generation may incur additional charges.
+
+
 在账号页选择 Grok，点击「同步共享周额度」读取个人 Dashboard 套餐、已用金额、周预算和重置时间。未勾选时同步当前分组；同一用户 ID 仅在 Web 和 Build 各有一个匹配账号时共享快照。独立 Build 账号没有对应的 Web 登录，仍显示原有账单。Dashboard 仅接受已合并且按周计量的个人套餐，过期或同步失败时回到「待同步」；该操作不会更新凭据、路由、冷却或推理余额。
 
 Build 获取模型目录时发送 `x-authenticateresponse`。工具列表经过兼容处理后仍非空且调用方未提供 `tool_choice` 时，使用 `auto`。

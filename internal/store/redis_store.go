@@ -453,7 +453,7 @@ func (s *Store) DeleteAccount(ctx context.Context, id int64) error {
 	}
 
 	pipe := s.client.Pipeline()
-	pipe.Del(ctx, s.accountsKey(id), s.accountStatsOperationsKey(id), s.accountStatsExpiryKey(id))
+	pipe.Del(ctx, s.accountsKey(id), s.qualityKey(id), s.accountStatsOperationsKey(id), s.accountStatsExpiryKey(id))
 	pipe.SRem(ctx, s.accountsIDsKey(), id)
 	pipe.SRem(ctx, s.accountsEnabledKey(), id)
 	if _, err := pipe.Exec(ctx); err != nil {

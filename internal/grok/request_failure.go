@@ -1,6 +1,7 @@
 package grok
 
 import (
+	"errors"
 	"net/http"
 
 	apperrors "orchids-api/internal/errors"
@@ -10,6 +11,12 @@ import (
 // grokRequestFailure separates terminal request/configuration failures from
 // unusable credentials. Messages are stable and never relay upstream bodies.
 func grokRequestFailure(err error) (grokbase.PoolAnswer, bool) {
+	if errors.Is(err, errQualityEmpty) {
+		return grokbase.PoolAnswer{Status: 503, Code: "empty_upstream_stream", Message: err.Error()}, true
+	}
+	if errors.Is(err, errQualityExhausted) {
+		return grokbase.PoolAnswer{Status: 503, Code: "quality_degraded", Message: err.Error()}, true
+	}
 	switch ClassifyUpstreamError(err) {
 	case UpstreamErrorContentRefusal:
 		return grokRequestFailureByCode("content_policy_violation")

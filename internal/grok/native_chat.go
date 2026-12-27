@@ -319,6 +319,7 @@ func (h *Handler) serveNativeChat(ctx context.Context, w http.ResponseWriter, re
 	openNext := func(used []int64) (*chatAccountSession, error) {
 		return h.openCLIAccountSession(ctx, used, model)
 	}
+	var qualityCtx *http.Client
 	request := func() (*http.Response, error) {
 		// Apply the selected account's model menu on every attempt. Derive it
 		// from the original request so one account's defaults or aliases never
@@ -328,7 +329,7 @@ func (h *Handler) serveNativeChat(ctx context.Context, w http.ResponseWriter, re
 		}
 		ctx = grokbase.WithReasoningDiagnostics(ctx, payload)
 		attemptStarted := time.Now()
-		resp, requestErr := h.buildClient().doResponsesAt(ctx, sess.acc, "/responses", payload)
+		resp, requestErr := h.buildClient().doResponsesAt(withQualityClient(ctx, qualityCtx), sess.acc, "/responses", payload)
 		if requestErr == nil || !req.ReasoningReplay || !isReasoningReplayDecodeError(requestErr) || preservesClientCompaction(payload, requestErr) || !canCall() {
 			return resp, requestErr
 		}
@@ -340,7 +341,7 @@ func (h *Handler) serveNativeChat(ctx context.Context, w http.ResponseWriter, re
 			recoveryAttempt++
 			lastRecoveryStage = stage
 			started := time.Now()
-			response, failure := h.buildClient().doResponsesAt(ctx, sess.acc, "/responses", payload)
+			response, failure := h.buildClient().doResponsesAt(withQualityClient(ctx, qualityCtx), sess.acc, "/responses", payload)
 			h.auditAttempt(ctx, sess.acc, ProviderBuild, recoveryAttempt, started, failure, stage)
 			return response, failure
 		})
@@ -354,6 +355,8 @@ func (h *Handler) serveNativeChat(ctx context.Context, w http.ResponseWriter, re
 		// moves the request to another account.
 		return canCall() && (!replayUnsafe || isFreeUsageExhaustedError(err))
 	}
+	request = h.qualityRequest(ctx, sess, payload, request, openNext, canCall, !replayUnsafe && !req.ReasoningReplay, &qualityCtx)
+
 	resp, err := h.retryWithAccountSwitch(ctx, sess, 1500*time.Millisecond, request, openNext, nil, 0, allowSwitch)
 	if err != nil {
 		h.auditChatOutcome(ctx, sess.acc, req, chatOutcome{Finish: "error", Err: err})
@@ -383,6 +386,7 @@ func (h *Handler) serveNativeChat(ctx context.Context, w http.ResponseWriter, re
 		if err := keepalive.Close(); err != nil && result.Err == nil {
 			result.Err, result.Finish = err, "error"
 		}
+		h.scoreQualitySpeed(ctx, sess, result)
 		h.auditChatOutcome(ctx, sess.acc, req, result)
 		return
 	}
